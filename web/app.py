@@ -55,6 +55,7 @@ from carriers.dellavolpe import bookmarklet as dv_bookmarklet
 from carriers.dellavolpe import caixa as dv_caixa
 from carriers.dellavolpe import ingestor as dv_ingestor
 from carriers.dellavolpe.adapter import DellavolpeAdapter
+from carriers.generoso import chrome_real
 from carriers.generoso.adapter import GenerosoAdapter
 from carriers.jadlog.painel import JadlogPainelAdapter
 from carriers.translovato.adapter import TranslovatoAdapter
@@ -102,11 +103,13 @@ INGESTOR: dv_ingestor.Vigia | None = None
 # A varredura da lista do Mercado Eletrônico (web/me_ui.py), pelo mesmo
 # motivo: só sobe com o uvicorn, nunca no import.
 VIGIA_ME = None
+# O laço que mantém viva a sessão do Chrome do robô, pelo mesmo motivo.
+SESSAO_PORTAIS = None
 
 
 @asynccontextmanager
 async def _vida(_app):
-    global INGESTOR, VIGIA_ME
+    global INGESTOR, VIGIA_ME, SESSAO_PORTAIS
     # DAVs que estavam na fila quando o servidor caiu voltam a rodar; o que
     # estava gerando vira "confira no HSE" (orcamento/fila.py).
     try:
@@ -140,11 +143,18 @@ async def _vida(_app):
             print(f"[cotafrete] Della Volpe: lendo as propostas em "
                   f"{INGESTOR.cx.usuario} a cada "
                   f"{INGESTOR.cx.intervalo_s} s.")
+    if SESSAO_PORTAIS is None:
+        # Visita Generoso e Favorita no Chrome do robô para a sessão que uma
+        # pessoa logou não expirar (o login tem captcha; carriers/generoso/
+        # chrome_real.py).
+        SESSAO_PORTAIS = chrome_real.manter_sessao()
     yield
     if INGESTOR is not None:
         INGESTOR.parar.set()
     if VIGIA_ME is not None:
         VIGIA_ME.set()
+    if SESSAO_PORTAIS is not None:
+        SESSAO_PORTAIS.set()
 
 
 # A documentação interativa da API (/docs, /redoc, /openapi.json) expõe o mapa

@@ -55,9 +55,8 @@ def main() -> int:
     achados: dict = {}
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=adapter.headless)
-        page = browser.new_context(
-            locale="pt-BR", viewport={"width": 1400, "height": 1400}).new_page()
+        # Chrome do robô, já logado à mão (carriers/generoso/chrome_real.py).
+        page, fechar = adapter._abrir_pagina(p)
         page.set_default_timeout(adapter.timeout_ms)
         try:
             adapter._entrar(page)
@@ -108,7 +107,7 @@ def main() -> int:
             (SAIDA / "achados.json").write_text(
                 json.dumps(achados, ensure_ascii=False, indent=2),
                 encoding="utf-8")
-            browser.close()
+            fechar()
 
     print(json.dumps(achados, ensure_ascii=False, indent=2)[:2600])
     print(f"\nsaida em {SAIDA}")

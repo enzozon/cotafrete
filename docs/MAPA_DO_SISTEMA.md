@@ -69,8 +69,28 @@ adapter confere o popup antes de aceitar o preço.
   `ESPERA_MAXIMA_S = 300`. Esses números foram medidos na VM com 4 vCPU (veja
   `docs/SERVIDOR.md`). Só mude depois que um vendedor vir o aviso "não
   responderam em 5 minutos".
-- Generoso, Favorita e Della Volpe só passam com **janela visível** (Vercel e
-  reCAPTCHA). Headless "funciona" e não envia nada.
+- Della Volpe só passa com **janela visível** (reCAPTCHA). Headless
+  "funciona" e não envia nada.
+
+### Generoso e Favorita: login à mão no Chrome do robô
+
+Desde 11/2026 o login dos dois portais tem captcha. Por isso o robô não loga
+mais (`carriers/generoso/chrome_real.py`):
+
+- O Chrome **instalado** roda com o perfil `perfil_chrome_portais/` (fora do
+  git, guarda os cookies) e a porta de depuração 9223 em 127.0.0.1
+  (`PORTAIS_CHROME_PORTA`). Quem alcança a porta usa a sessão logada.
+- Uma pessoa loga uma vez: `python -m carriers.generoso.chrome_real` abre as
+  duas telas de login. Nada se conecta ao Chrome antes do login passar.
+- A cotação (`_abrir_pagina`) conecta por `connect_over_cdp`, abre uma aba,
+  e no fim fecha só a aba. Se o Chrome não estiver aberto, ela o abre.
+- `_entrar` não loga. Ele confere a sessão: se caiu em /login, levanta
+  `SessaoExpirada` (INTERVENCAO_NECESSARIA, sem repetir) e deixa uma aba de
+  login aberta.
+- O lifespan do `web/app.py` roda `manter_sessao`: a cada 10 min
+  (`PORTAIS_MANTER_MIN`) abre o /dashboard de cada portal numa aba pelo
+  endpoint HTTP da porta, sem automação, e fecha. Ainda não foi medido se
+  isso basta para a sessão não expirar.
 
 ### Generoso e Favorita: um portal, duas contas
 

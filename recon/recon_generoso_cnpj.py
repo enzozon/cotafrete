@@ -44,9 +44,8 @@ CAMPOS_ENDERECO = ("cep", "city", "state", "neighborhood", "address")
 def _sondar(adapter, p, cnpj: str) -> dict:
     """Digita um CNPJ na etapa da origem e devolve o que o site fez."""
     trafego: list[dict] = []
-    browser = p.chromium.launch(**adapter.opcoes_do_navegador())
-    page = browser.new_context(
-        locale="pt-BR", viewport={"width": 1400, "height": 1400}).new_page()
+    # Chrome do robô, já logado à mão (carriers/generoso/chrome_real.py).
+    page, fechar = adapter._abrir_pagina(p)
     page.set_default_timeout(45_000)
 
     def anotar(resposta):
@@ -91,7 +90,7 @@ def _sondar(adapter, p, cnpj: str) -> dict:
         return {"cnpj": cnpj, "endereco": endereco, "trafego": trafego,
                 "tela": texto[:900]}
     finally:
-        browser.close()
+        fechar()
 
 
 def main() -> int:

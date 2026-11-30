@@ -282,7 +282,6 @@ Tudo no **`.env`**, que nunca vai para o Git:
 SSW_DOMINIO / SSW_USUARIO / SSW_SENHA      Camilo dos Santos
 JADLOG_PAINEL_USUARIO / _SENHA             Jadlog Entregas
 TRANSLOVATO_CNPJ / _USUARIO / _SENHA       Translovato
-GENEROSO_USUARIO / GENEROSO_SENHA          Transporte Generoso
 DV_ENVIO_REAL_AUTORIZADO                   trava do envio real da Della Volpe
 DV_AUTOMATICA_DESDE                        liga a Della Volpe como automática
 DV_IMAP_HOST / _USUARIO / _SENHA           caixa do suporte (ingestor de e-mail)
@@ -427,9 +426,11 @@ interrompidas de carimbar o histórico antigo (as 118 linhas fantasma da
 Braspress). Se o site pedir a caixinha "confirme que é humano", nada é
 enviado e a cotação cai no cartão **Semiautomática**.
 
-**`GENEROSO_USUARIO`** é o "E-mail corporativo" da tela de login deles. Sem
-essas duas linhas a Generoso nem tenta: deslogada ela não mostra preço, só
-confirma o recebimento e responde por e-mail horas depois.
+**Generoso e Favorita** não usam senha no `.env`: o login delas tem captcha.
+Uma pessoa loga uma vez no Chrome do robô (`python -m
+carriers.generoso.chrome_real` abre as duas telas de login), e o Cotafrete usa
+essa sessão. Se ela cair, a cotação sai "intervenção necessária" e uma aba de
+login fica aberta no Chrome do robô.
 
 Fora do Git também: `cotafrete.db`, `runs/`, `teste_real/`, `recon_out/`,
 `.cache/` — todos têm CNPJ de cliente e valor de nota fiscal.

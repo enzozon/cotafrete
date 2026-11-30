@@ -51,3 +51,6 @@ comparar.json
 RELATORIO_NF.*
 !cruzar_nf/exemplo/*
 davs/
+
+# perfil do Chrome do robô (Generoso/Favorita): cookies da sessão logada
+perfil_chrome_portais/
