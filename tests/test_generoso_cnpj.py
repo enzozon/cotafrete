@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -84,7 +85,6 @@ def test_a_recusa_nao_fala_em_erro_de_sistema():
 
 
 # ------------------------------------- o que faz a repetição inútil parar
-@pytest.mark.navegador   # cotar() abre o Chromium antes do _entrar
 def test_cliente_nao_cadastrado_vira_recusa_e_nao_repete(tmp_path, monkeypatch):
     """RECUSADO, não ERRO — é isso que impede a terceira rodada de navegador.
 
@@ -102,6 +102,8 @@ def test_cliente_nao_cadastrado_vira_recusa_e_nao_repete(tmp_path, monkeypatch):
             m.recusa_cliente_nao_cadastrado("41.747.639/0001-12", "origem"))
 
     monkeypatch.setattr(GenerosoAdapter, "_entrar", recusar)
+    monkeypatch.setattr(GenerosoAdapter, "_abrir_pagina",
+                        lambda self, p: (MagicMock(), lambda: None))
 
     # usuario/senha pelo construtor: o proprio __init__ diz que e para o
     # teste. Sem eles o adapter recusa antes de subir navegador, e o ramo
@@ -110,8 +112,7 @@ def test_cliente_nao_cadastrado_vira_recusa_e_nao_repete(tmp_path, monkeypatch):
     # travada (test_generoso_ponta_travada.py), e o ramo sob teste — o do
     # CNPJ que a Generoso nao conhece — nem seria alcancado.
     from core.models import Parte
-    res = GenerosoAdapter(workdir=str(tmp_path), usuario="teste",
-                          senha="teste").cotar(
+    res = GenerosoAdapter(workdir=str(tmp_path)).cotar(
         montar(remetente=Parte(cnpj="08.310.365/0001-24")))
 
     assert res.status is StatusCotacao.RECUSADO

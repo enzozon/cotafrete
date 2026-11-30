@@ -159,29 +159,6 @@ def test_frases_de_confirmacao(texto, esperado):
     assert ler_resultado(texto) is esperado
 
 
-# ------------------------------------------------------------------ login
-def test_sem_credenciais_recusa_sem_abrir_navegador(monkeypatch):
-    """Logado, a Generoso mostra o preco na tela; deslogado ela so confirma o
-    recebimento. Sem usuario e senha nao ha o que tentar — e abrir um Chromium
-    inteiro para descobrir isso gastaria 45s de uma vaga de navegador que as
-    outras transportadoras estao esperando."""
-    monkeypatch.delenv("GENEROSO_USUARIO", raising=False)
-    monkeypatch.delenv("GENEROSO_SENHA", raising=False)
-
-    def estourar(*_a, **_k):
-        raise AssertionError("abriu o navegador sem ter credenciais")
-
-    monkeypatch.setattr("playwright.sync_api.sync_playwright", estourar)
-
-    # Remetente do grupo de propósito: sem ele a cotação para antes, na regra
-    # da ponta travada (ver test_generoso_ponta_travada.py), e este teste
-    # nunca chegaria a olhar a credencial — que é o que ele mede.
-    from core.models import Parte
-    res = GenerosoAdapter().cotar(
-        montar(remetente=Parte(cnpj="08.310.365/0001-24")))
-
-    assert res.status is StatusCotacao.ERRO
-    assert "GENEROSO_USUARIO" in (res.erro or "")
 
 
 # ------------------------------------------- tela de resultado, LOGADO

@@ -28,7 +28,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from carriers.base import CredencialRecusada
 from carriers.favorita.adapter import FavoritaAdapter
 from carriers.generoso import adapter as modulo
 from carriers.generoso import mapping as m
@@ -191,17 +190,13 @@ def _cotar(monkeypatch, tmp_path, adapter, *, numero: _Campo | None = None,
     page.get_by_text.return_value.click.side_effect = (
         lambda: passos.append("sem número"))
 
-    playwright = MagicMock()
-    playwright.__enter__.return_value.chromium.launch.return_value \
-        .new_context.return_value.new_page.return_value = page
-    monkeypatch.setattr("playwright.sync_api.sync_playwright",
-                        lambda: playwright)
+    monkeypatch.setattr("playwright.sync_api.sync_playwright", MagicMock)
     monkeypatch.setattr(modulo, "print_seguro", lambda page, caminho: [])
 
     cadastro = {"cep": "01.310-100", "city": "São Paulo", "state": "SP",
                 "neighborhood": "Bela Vista", "address": "Avenida Paulista"}
     adapter.workdir = tmp_path
-    adapter.usuario = adapter.senha = "teste"
+    adapter._abrir_pagina = lambda p: (page, lambda: None)
     adapter._entrar = lambda page: None
     adapter._escolher_empresa = lambda page, empresa: None
     adapter._preencher_ponta = lambda page, cnpj: (
@@ -369,74 +364,6 @@ def test_campo_que_ja_esta_na_tela_nao_espera():
     page.total = 2
     assert GenerosoAdapter._campo(page, 'input[name="cep"]') == "campo 1"
     assert page.esperou_ms is None, "caminho normal não pode ficar mais lento"
-
-
-# ----------------- 6b. login lento não é credencial recusada (#670, 12/11)
-class _Login:
-    """A tela de /login que não sai do lugar: senha preenchida, e o site
-    respondendo ou não ao "Entrar"."""
-    def __init__(self, status: int | None) -> None:
-        self.status = status
-        self.ouvinte = None
-        self.cliques = 0
-
-    def goto(self, *a, **k) -> None:
-        pass
-
-    def wait_for_selector(self, *a, **k) -> None:
-        pass
-
-    def on(self, _evento, ouvinte) -> None:
-        self.ouvinte = ouvinte
-
-    def remove_listener(self, _evento, _ouvinte) -> None:
-        self.ouvinte = None
-
-    def get_by_role(self, *a, **k) -> "_Login":
-        return self
-
-    def click(self) -> None:
-        self.cliques += 1
-        if self.status is not None:
-            resposta = MagicMock()
-            resposta.request.method = "POST"
-            resposta.status = self.status
-            self.ouvinte(resposta)
-
-    def wait_for_url(self, *a, **k) -> None:
-        raise TimeoutError("Timeout 30000ms exceeded")
-
-    def locator(self, _seletor: str) -> "_Login":
-        return self
-
-    first = property(lambda self: self)
-
-    def input_value(self) -> str:
-        return "senha-de-teste"
-
-
-def _entrar(status: int | None):
-    a = GenerosoAdapter(usuario="conta@ventura.com.br", senha="senha-de-teste")
-    a._preencher_login = lambda page: None
-    page = _Login(status)
-    with pytest.raises(RuntimeError) as excinfo:
-        a._entrar(page)
-    assert page.cliques == 1, "nunca clicar em Entrar duas vezes"
-    assert page.ouvinte is None, "o ouvinte tem que sair no fim"
-    return excinfo.value
-
-
-def test_login_sem_resposta_do_site_nao_vira_credencial_recusada():
-    erro = _entrar(None)
-    assert not isinstance(erro, CredencialRecusada)
-    assert "não respondeu" in str(erro)
-    assert "senha-de-teste" not in str(erro)
-
-
-def test_login_que_o_site_respondeu_e_nao_entrou_continua_recusado():
-    """O que protege a conta: senha enviada, site respondeu, não entrou."""
-    assert isinstance(_entrar(200), CredencialRecusada)
-    assert isinstance(_entrar(401), CredencialRecusada)
 
 
 # --------------------------------------------------------------------------

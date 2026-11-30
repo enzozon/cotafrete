@@ -24,26 +24,14 @@ ALIANCA = Parte(cnpj="05.954.058/0001-98")
 FIXTURE = (Path(__file__).parent / "fixtures" / "favorita_carga.html").resolve()
 
 
-def test_aponta_para_o_portal_e_a_credencial_da_favorita(monkeypatch):
-    monkeypatch.setenv("FAVORITA_USUARIO", "u@favorita")
-    monkeypatch.setenv("FAVORITA_SENHA", "s")
-    monkeypatch.setenv("GENEROSO_USUARIO", "u@generoso")
+def test_aponta_para_o_portal_da_favorita():
     a = FavoritaAdapter()
     assert a.url_base == "https://cliente.favorita.com.br"
-    assert a.usuario == "u@favorita"
     assert a.workdir == Path("teste_real/favorita")
 
 
 def test_trava_propria_nao_espera_pela_generoso():
     assert FavoritaAdapter.trava_conta is not GenerosoAdapter.trava_conta
-
-
-def test_sem_credencial_nao_abre_navegador(monkeypatch):
-    monkeypatch.delenv("FAVORITA_USUARIO", raising=False)
-    monkeypatch.delenv("FAVORITA_SENHA", raising=False)
-    res = FavoritaAdapter().cotar(montar(remetente=VENTURA))
-    assert res.status is StatusCotacao.ERRO
-    assert "FAVORITA_USUARIO" in res.erro and "Generoso" not in res.erro
 
 
 def test_cif_com_a_ventura_na_origem_passa():

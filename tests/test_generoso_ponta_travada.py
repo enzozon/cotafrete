@@ -103,15 +103,18 @@ def test_a_frase_diz_ao_vendedor_o_que_fazer():
 
 
 # --------------------------------------- o que economiza navegador e retentativa
-def test_vira_recusa_sem_abrir_navegador_e_sem_repetir():
+def test_vira_recusa_sem_abrir_navegador_e_sem_repetir(monkeypatch):
     """RECUSADO, não ERRO — é isso que impede as três rodadas de navegador
     atrás do mesmo endereço que nunca vem.
 
-    Sem credencial de propósito: se a validação não pegasse, `cotar` seguiria
-    e pararia no "Faltam GENEROSO_USUARIO..." — status ERRO. O RECUSADO aqui
-    prova que a recusa veio ANTES, da validação, sem tocar em navegador nem
-    em rede."""
-    res = GenerosoAdapter(usuario="", senha="").cotar(cotacao_154())
+    Abrir o Chrome estoura: se a validação não pegasse, `cotar` seguiria até
+    ele. O RECUSADO aqui prova que a recusa veio ANTES, da validação, sem
+    tocar em navegador nem em rede."""
+    def estourar(self, p):
+        raise AssertionError("abriu o Chrome para uma recusa da validação")
+
+    monkeypatch.setattr(GenerosoAdapter, "_abrir_pagina", estourar)
+    res = GenerosoAdapter().cotar(cotacao_154())
 
     # NAO_SE_APLICA desde 15/10/2026: é a regra da conta, sabida de antemão,
     # e fica fora do aproveitamento (tests/test_nao_se_aplica.py).

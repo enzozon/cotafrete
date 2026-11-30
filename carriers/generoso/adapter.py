@@ -61,9 +61,11 @@ from datetime import date, datetime
 from carriers.base import (
     CampoSpec, ErroValidacao, Modo, ResultadoAgendamento, ResultadoCotacao,
     Severidade, print_seguro,
-    CredencialRecusada, argumentos_de_navegador_real, erro_do_adapter,
+    erro_do_adapter,
     recusa_por_validacao,
 )
+from carriers.generoso import chrome_real
+from carriers.generoso.chrome_real import SessaoExpirada
 from carriers.generoso.mapping import (
     AVISO_CEP_NAO_ATENDIDO, AVISO_MESMA_UF, AVISO_MESMO_CEP, EMPRESAS,
     bairro_vazio,
@@ -100,26 +102,11 @@ VAR_AGENDAMENTO_AUTORIZADO = "GENEROSO_AGENDAMENTO_AUTORIZADO"
 # formulario nao traz nenhuma das tres empresas do grupo; quando traz, o
 # `_escolher_empresa` troca antes da etapa 1.
 CNPJ_CONTA = "08.310.365/0001-24"
-ESPERA_LOGIN_MS = 30_000
 ESPERA_RESULTADO_MS = 60_000    # teto do "Registrando cotação..." pós-confirmar
 # Quanto o `_campo` espera a etapa desenhar antes de dizer "campo não
 # encontrado". Com a internet da VM lenta (12/11/2026, #670 a #672) a etapa
 # seguinte ainda não estava na tela e a cotação caía na hora.
 ESPERA_CAMPO_MS = 10_000
-
-# O portal é um SPA: `fill()` escreve no DOM e o React re-renderiza por cima
-# com o estado dele, que ainda está vazio — o campo volta a ficar em branco e
-# o "Entrar" envia um formulário vazio. Três vezes em produção (cotações #75,
-# #76 e #77, 28-31/08/2026), sempre com a MESMA assinatura: tela parada em
-# /login e o campo de senha vazio.
-#
-# Dormir mais tempo não conserta, só empurra o problema para a próxima
-# máquina lenta — e desde 10/09/2026 o sistema roda numa VM, que é
-# exatamente isso. Conferir o valor conserta. Números iguais aos da Jadlog
-# (carriers/jadlog/painel.py), medidos lá em 17/08/2026 pelo mesmo sintoma.
-TENTATIVAS_PREENCHIMENTO = 4     # cobre a hidratação chegando atrasada
-ESPERA_HIDRATACAO_MS = 800       # tempo para o React re-renderizar por cima
-CONFIRMACOES_SEGUIDAS = 3        # 3 x 800ms = 2,4s de campo intacto
 
 # A empresa "ativa" (Alterar empresa) é estado da CONTA na Generoso, não da
 # aba do navegador — o próprio site conta com isso: "a conta abre na empresa
@@ -390,46 +377,6 @@ def pontas_a_digitar(req: CotacaoRequest) -> tuple[str | None, str | None]:
     return req.remetente.cnpj_formatado, None
 
 
-def _falhar_login(page, nome: str = "Generoso", prefixo: str = "GENEROSO",
-                  url_login: str = URL_LOGIN) -> None:
-    """Olha a tela parada, diz o que de fato aconteceu e levanta.
-
-    O TIPO da exceção decide se a cotação vai ser repetida: senha recusada é
-    `CredencialRecusada` e não repete (três logins por cotação, com a equipe
-    cotando o dia inteiro, travam a conta); formulário que não foi enviado é
-    erro comum e ganha outra chance.
-
-    A mensagem antiga mandava conferir GENEROSO_USUARIO e GENEROSO_SENHA no
-    .env em qualquer caso. Na cotação #46 (24/08/2026) isso mandou procurar
-    no lugar errado: as credenciais estavam certas — tinham funcionado duas
-    vezes minutos antes — e o print mostrava o e-mail preenchido com o campo
-    de SENHA vazio. O formulário é que não tinha ido.
-
-    A senha nunca aparece na mensagem; o que se lê dela é só se está vazia.
-    """
-    try:
-        preenchida = bool(
-            page.locator('input[name="password"]').first.input_value().strip())
-    except Exception:
-        # Página navegou ou morreu no meio: sem diagnóstico, mas sem esconder
-        # o problema original atrás de uma exceção nova.
-        raise RuntimeError(f"o login na {nome} não passou e não deu para "
-                           "ver a tela para dizer por quê.")
-
-    if preenchida:
-        raise CredencialRecusada(
-            f"a {nome} não aceitou o login. Os dados foram enviados e o site "
-            "não deixou entrar: pode ser senha trocada, conta bloqueada ou "
-            f"outra sessão aberta no mesmo usuário. Confira {prefixo}_USUARIO e "
-            f"{prefixo}_SENHA no .env, ou entre à mão em {url_login} para ver "
-            "a mensagem do site. Não vou tentar de novo para não travar a "
-            "conta.")
-    raise RuntimeError(
-        f"o login na {nome} não passou: a tela ficou em /login com o campo "
-        "de senha vazio, ou seja, o formulário nem chegou a ser enviado. "
-        "Costuma passar sozinho na tentativa seguinte.")
-
-
 def _inteiro(v: Decimal) -> str:
     """Medida em cm, sem casa decimal — o campo não tem máscara."""
     return str(int(v))
@@ -465,15 +412,10 @@ class GenerosoAdapter:
     def __init__(self, headless: bool = True, timeout_ms: int = 45_000,
                  workdir: str = "teste_real/generoso",
                  tipo_pagador: str = TIPO_PAGADOR_REMETENTE,
-                 embalagem: str = EMBALAGEM_PADRAO,
-                 usuario: str | None = None,
-                 senha: str | None = None) -> None:
-        # Do .env por padrão, como as outras. Passar por parâmetro existe
-        # para o teste, não para o dia a dia.
-        self.usuario = usuario if usuario is not None else os.getenv(
-            f"{self.prefixo_env}_USUARIO")
-        self.senha = senha if senha is not None else os.getenv(
-            f"{self.prefixo_env}_SENHA")
+                 embalagem: str = EMBALAGEM_PADRAO) -> None:
+        # Sem usuário e senha: o login é de uma pessoa, no Chrome do robô
+        # (chrome_real). `headless` fica só pela assinatura comum dos
+        # adapters; o Chrome do robô tem janela.
         self.headless = headless
         self.timeout_ms = timeout_ms
         self.workdir = Path(workdir)
@@ -483,22 +425,6 @@ class GenerosoAdapter:
                 f"embalagem {embalagem!r} não existe no site. "
                 f"Use uma de: {', '.join(EMBALAGENS)}")
         self.embalagem = embalagem
-
-    def opcoes_do_navegador(self) -> dict:
-        """Como o Chromium sobe. Janela de verdade, e sem marca de automação.
-
-        Não é preferência: desde 28/08/2026 o portal está atrás do checkpoint
-        de segurança da Vercel, que reprova navegador automatizado ANTES de
-        entregar qualquer página — a cotação #57 morreu esperando o campo de
-        e-mail que estava atrás de "Falha ao verificar seu navegador, Código
-        21". `self.headless` fica ignorado de propósito: headless não passa, e
-        cotação que não passa não é opção de configuração.
-
-        Método, e não argumentos soltos no `launch`, para o teste poder subir
-        o navegador EXATAMENTE como a produção sobe e perguntar a ele quem ele
-        diz que é. Conferir a lista de argumentos não serviria: foi um
-        argumento certo com efeito nenhum que deixou este bug passar."""
-        return {"headless": False, "args": argumentos_de_navegador_real()}
 
     # ------------------------------------------------------- camada pura
     def campos_obrigatorios(self, req: CotacaoRequest) -> list[CampoSpec]:
@@ -733,80 +659,44 @@ class GenerosoAdapter:
                 return t ? t.outerHTML : document.body.innerHTML.slice(0, 4000);
             }"""), encoding="utf-8")
 
-    def _preencher_login(self, page) -> None:
-        """Preenche e-mail e senha, e CONFERE que ficaram.
+    def _abrir_pagina(self, p):
+        """Uma aba nova no Chrome do robô (ver chrome_real), já logado.
 
-        O `fill()` sozinho não basta num SPA: ele escreve no DOM, o React
-        re-renderiza por cima com o estado dele — vazio — e o campo volta a
-        ficar em branco. O clique em "Entrar" manda um formulário vazio, a
-        tela fica em /login, e é isso que `_falhar_login` relata como "o
-        campo de senha vazio, ou seja, o formulário nem chegou a ser
-        enviado" (cotações #75, #76 e #77 de produção).
+        Devolve a página e quem a fecha. Fecha SÓ a aba e solta a conexão: o
+        Chrome fica aberto, e com ele a sessão que uma pessoa logou."""
+        chrome_real.garantir_aberto()
+        browser = p.chromium.connect_over_cdp(chrome_real.endereco())
+        contexto = (browser.contexts[0] if browser.contexts
+                    else browser.new_context())
+        page = contexto.new_page()
+        page.set_viewport_size({"width": 1400, "height": 1400})
 
-        Uma leitura só depois do `fill()` não prova nada: nesse instante o
-        valor SEMPRE está lá — quem apaga é a hidratação, que chega depois.
-        Por isso são CONFIRMACOES_SEGUIDAS leituras espaçadas, e a função sai
-        assim que o campo se mantém — em máquina rápida isso é o caso comum
-        e ela devolve no primeiro ciclo."""
-        email = page.locator('input[name="email"]').first
-        senha = page.locator('input[name="password"]').first
-        email.wait_for(state="visible")
-
-        def preenchido() -> bool:
-            return bool(email.input_value().strip() and senha.input_value())
-
-        for _ in range(TENTATIVAS_PREENCHIMENTO):
-            email.fill(self.usuario)
-            senha.fill(self.senha)
-            for confirmacao in range(1, CONFIRMACOES_SEGUIDAS + 1):
-                page.wait_for_timeout(ESPERA_HIDRATACAO_MS)
-                if not preenchido():
-                    break
-                if confirmacao == CONFIRMACOES_SEGUIDAS:
-                    return
-
-        raise RuntimeError(
-            f"o formulário de login da {self.nome_curto} apagou o que foi digitado em "
-            f"{TENTATIVAS_PREENCHIMENTO} tentativas — a página não terminou "
-            "de carregar. Costuma passar sozinho na tentativa seguinte.")
+        def fechar() -> None:
+            for passo in (page.close, browser.close):
+                try:
+                    passo()
+                except Exception:  # noqa: BLE001 — fechar não pode mascarar o erro da cotação
+                    pass
+        return page, fechar
 
     def _entrar(self, page) -> None:
-        """Login. Sem ele o site não mostra preço, só confirma o recebimento.
+        """Confere que a sessão do Chrome do robô está logada.
 
-        Espera a URL virar /dashboard em vez de um sleep fixo: credencial
-        errada deixa a página parada em /login, e seguir dali preencheria o
-        formulário público inteiro para no fim descobrir que não estava
-        logado — 45s jogados fora e um resultado sem preço, que ninguém
-        saberia explicar."""
-        page.goto(self.url_base + "/login", wait_until="domcontentloaded")
-        page.wait_for_selector('input[name="email"]')
-        self._preencher_login(page)
-        # "Credencial recusada" só vale se o site RESPONDEU ao envio. Em
-        # 12/11/2026 (#670), com a internet da VM lenta, a espera estourou
-        # com o formulário ainda na tela e a senha certa virou "a Generoso
-        # não aceitou o login" — a #669 tinha cotado minutos antes.
-        respondeu: list[int] = []
-
-        def guardar(resposta) -> None:
-            if resposta.request.method == "POST":
-                respondeu.append(resposta.status)
-
-        page.on("response", guardar)
-        try:
-            page.get_by_role("button", name="Entrar").click()
-            try:
-                page.wait_for_url("**/dashboard", timeout=ESPERA_LOGIN_MS)
-            except Exception:
-                if not respondeu:
-                    raise RuntimeError(
-                        f"o login na {self.nome_curto} não passou: o site "
-                        f"não respondeu ao envio em {ESPERA_LOGIN_MS // 1000}"
-                        " s (site ou internet lentos). Costuma passar "
-                        "sozinho na tentativa seguinte.")
-                _falhar_login(page, self.nome_curto, self.prefixo_env,
-                              self.url_base + "/login")
-        finally:
-            page.remove_listener("response", guardar)
+        Não loga: desde 11/2026 o login tem captcha, e quem passa por ele é
+        uma pessoa (`python -m carriers.generoso.chrome_real`). Abre a
+        cotação e espera o formulário OU a tela de login; caiu no login, a
+        sessão expirou e repetir não adianta."""
+        page.goto(self.url_base + "/cotacao", wait_until="domcontentloaded")
+        page.locator('select, input[name="email"]').first.wait_for(
+            state="visible")
+        if "/login" in page.url or page.locator(
+                'input[name="password"]').count():
+            chrome_real.deixar_login_aberto(self.url_base)
+            raise SessaoExpirada(
+                f"a sessão da {self.nome_curto} no Chrome do robô expirou, e "
+                "o login tem captcha. Entre à mão no Chrome aberto no "
+                f"servidor (aba {self.url_base}/login) e cote de novo. Para "
+                "abrir esse Chrome: python -m carriers.generoso.chrome_real")
 
     def _reativar_cep(self, page) -> None:
         """Acorda a busca de endereço SEM apagar o CEP.
@@ -1135,16 +1025,6 @@ class GenerosoAdapter:
         if erros:
             return recusa_por_validacao(self.slug, erros)
 
-        # Antes de qualquer navegador: sem login a Generoso não devolve preço,
-        # e descobrir isso depois custaria 45s de uma vaga de navegador que as
-        # outras transportadoras estão esperando.
-        if not (self.usuario and self.senha):
-            return ResultadoCotacao(
-                self.slug, StatusCotacao.ERRO,
-                erro=f"Faltam {self.prefixo_env}_USUARIO e "
-                     f"{self.prefixo_env}_SENHA no .env. Sem login, a "
-                     f"{self.nome_curto} não mostra o preço na tela.")
-
         from playwright.sync_api import sync_playwright
 
         c = self.preparar_payload(req)
@@ -1155,10 +1035,7 @@ class GenerosoAdapter:
         avisos: list[str] = []
 
         with self.trava_conta, sync_playwright() as p:
-            browser = p.chromium.launch(**self.opcoes_do_navegador())
-            page = browser.new_context(
-                locale="pt-BR",
-                viewport={"width": 1400, "height": 1400}).new_page()
+            page, fechar = self._abrir_pagina(p)
             page.set_default_timeout(self.timeout_ms)
             try:
                 self._entrar(page)
@@ -1344,7 +1221,7 @@ class GenerosoAdapter:
                     evidencias=evidencias
                     + print_seguro(page, run / "erro.png"))
             finally:
-                browser.close()
+                fechar()
 
     # ------------------------------------------------- aceitar a cotação
     def agendar_coleta(self, protocolo: str, ag, *,
@@ -1371,11 +1248,6 @@ class GenerosoAdapter:
         if erros:
             return ResultadoAgendamento(False, erro=" ".join(erros))
 
-        if not (self.usuario and self.senha):
-            return ResultadoAgendamento(
-                False, erro="Faltam GENEROSO_USUARIO e GENEROSO_SENHA no "
-                            ".env. Sem login não dá para agendar coleta.")
-
         if confirmar and not os.getenv(VAR_AGENDAMENTO_AUTORIZADO):
             return ResultadoAgendamento(
                 False, erro=f"O agendamento real está desligado. Para ligar, "
@@ -1391,10 +1263,7 @@ class GenerosoAdapter:
         # Mesma trava da cotação, pelo mesmo motivo: a empresa ativa é estado
         # da CONTA na Generoso, não da aba. Duas sessões simultâneas se pisam.
         with self.trava_conta, sync_playwright() as p:
-            browser = p.chromium.launch(**self.opcoes_do_navegador())
-            page = browser.new_context(
-                locale="pt-BR",
-                viewport={"width": 1400, "height": 1400}).new_page()
+            page, fechar = self._abrir_pagina(p)
             page.set_default_timeout(self.timeout_ms)
             try:
                 self._entrar(page)
@@ -1459,7 +1328,7 @@ class GenerosoAdapter:
                     evidencias=evidencias
                     + print_seguro(page, run / "erro.png"))
             finally:
-                browser.close()
+                fechar()
 
     def _escolher_dia_e_hora(self, page, ag) -> None:
         """Abre o calendário, confere que o dia está liberado, clica nele e

@@ -35,7 +35,7 @@ def _dia_util_futuro() -> date:
 
 @pytest.fixture
 def adapter():
-    return GenerosoAdapter(usuario="quem", senha="segredo")
+    return GenerosoAdapter()
 
 
 @pytest.fixture(autouse=True)
@@ -67,18 +67,6 @@ def test_a_recusa_diz_que_nada_foi_pedido(adapter):
     res = adapter.agendar_coleta("2684352", _ag(), confirmar=True)
 
     assert "não foi" in res.erro
-
-
-def test_sem_credencial_nao_abre_navegador(monkeypatch):
-    """Descobrir a falta de senha depois de subir o Chromium custa uma vaga
-    de navegador que as cotações estão esperando."""
-    adapter = GenerosoAdapter(usuario="", senha="")
-    monkeypatch.setenv(VAR_AGENDAMENTO_AUTORIZADO, "1")
-
-    res = adapter.agendar_coleta("2684352", _ag(), confirmar=True)
-
-    assert res.ok is False
-    assert "GENEROSO_USUARIO" in res.erro
 
 
 def test_agendamento_invalido_nao_chega_ao_portal(adapter, monkeypatch):

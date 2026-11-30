@@ -21,6 +21,8 @@ RECUSADO com a frase certa em vez de ERRO genérico repetido pela retentativa.
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 import pytest
 
 from carriers.generoso import mapping as m
@@ -58,7 +60,6 @@ def test_a_recusa_nao_fala_em_erro_de_sistema():
 
 
 # ------------------------------------- o que faz a repetição inútil parar
-@pytest.mark.navegador   # cotar() abre o Chromium antes do _entrar
 def test_cep_fora_de_area_vira_recusa_e_nao_repete(tmp_path):
     """RECUSADO, não ERRO — o que impede a retentativa de repetir três vezes
     para ouvir o mesmo "não atendemos" que a Generoso já tinha dado na
@@ -68,9 +69,9 @@ def test_cep_fora_de_area_vira_recusa_e_nao_repete(tmp_path):
     def recusar(self, page):
         raise ForaDeArea(m.recusa_cep_nao_atendido("62670000", "destino"))
 
-    adapter = GenerosoAdapter(workdir=str(tmp_path), usuario="teste",
-                              senha="teste")
+    adapter = GenerosoAdapter(workdir=str(tmp_path))
     adapter._entrar = recusar.__get__(adapter)
+    adapter._abrir_pagina = lambda p: (MagicMock(), lambda: None)
 
     # Remetente do grupo: sem ele a cotação para antes, na regra da ponta
     # travada (test_generoso_ponta_travada.py), e o ramo sob teste nem seria
