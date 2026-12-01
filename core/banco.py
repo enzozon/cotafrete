@@ -1127,6 +1127,7 @@ class Banco:
         histórico da empresa, não dela."""
         with closing(self._conectar()) as con, con:
             con.execute("DELETE FROM convite WHERE nome = ?", (nome,))
+            con.execute("DELETE FROM conta_maestro WHERE conta = ?", (nome,))
             cur = con.execute("DELETE FROM conta WHERE nome = ?", (nome,))
             return cur.rowcount == 1
 

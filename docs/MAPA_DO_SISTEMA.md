@@ -307,9 +307,10 @@ ficam em `davs/entrada/<id>.xlsx` e `davs/pdf/` (fora do git). A cada volta, o
 - **DAV dentro do Maestro** (`web/maestro_sso.py`, `GET /maestro/entrar`): o
   vendedor abre o Gerar DAV numa janela (iframe) do Maestro, sem digitar senha.
   O portal manda um bilhete assinado (HMAC-SHA256 com `COTAFRETE_SSO_SEGREDO`,
-  32+ caracteres; sem ele a rota responde 503), válido por 60 s e de uso único
-  (nonce gravado no banco; F5 no iframe com o mesmo bilhete mostra "Este acesso
-  expirou"). A conta do Cotafrete é achada sem olhar caixa/acento ou criada
+  32+ caracteres, exigido no código: menor ou ausente responde 503), válido por
+  60 s e de uso único (nonce gravado no banco; abrir de novo a mesma URL do
+  bilhete mostra "Este acesso expirou"; F5 depois do login só recarrega `/dav`,
+  que usa o cookie). Todas as respostas de `/maestro/entrar` são `no-store`. A conta do Cotafrete é achada sem olhar caixa/acento ou criada
   sozinha com senha aleatória (convite aberto vira conta com senha). O login
   vincula `maestro:<vendedor>` e `maestro:<e-mail>` a essa conta
   (`Banco.vincular_maestro`) e transfere para ela os DAVs que esses donos já
@@ -317,13 +318,20 @@ ficam em `davs/entrada/<id>.xlsx` e `davs/pdf/` (fora do git). A cada volta, o
   - **Iframe:** só `/dav`, `/dav/*` e `/maestro/entrar` aceitam moldura, e só das
     origens em `MAESTRO_ORIGENS` (separadas por espaço; padrão
     `https://maestro.ventura.inf.br`), via `frame-ancestors`. O resto do site
-    continua com `X-Frame-Options: DENY` (middleware em `web/app.py`).
+    continua com `X-Frame-Options: DENY` (middleware em `web/app.py`). Dentro do
+    iframe, links fora de `/dav` (menu, logo, rodapé) abrem em nova aba e o
+    "Sair" some (`SCRIPT_MOLDURA` em `web/layout.py`). Sem sessão e com
+    `Sec-Fetch-Dest: iframe`, `/dav` responde 401 "Este acesso expirou" em vez de
+    redirecionar para `/login` (que não pode ser enquadrado).
   - **API depois do vínculo:** DAV novo da API (`/api/dav`) já grava na conta
     vinculada (`Banco.conta_do_dono_maestro`; sem vínculo, segue em
     `maestro:<vendedor>`). Como o dono muda, a API reconhece as linhas dela pela
     coluna `api_cotacao`, não pelo prefixo do dono: o gerenciador continua
     consultando `GET /api/dav/{id}` de um DAV que foi transferido. DAV da tela
-    (sem `api_cotacao`) segue invisível para o token. Testes:
+    (sem `api_cotacao`) segue invisível para o token, mas um upload da API com o
+    mesmo hash de planilha, depois do vínculo, pode adotar o DAV da tela (aceito:
+    evita DAV duplicado no HSE). Remover uma conta apaga também os vínculos
+    Maestro dela (`conta_maestro`). Testes:
     `tests/test_maestro_sso.py`, `tests/test_maestro_sso_banco.py`,
     `tests/test_dav_tela.py`, `tests/test_api_dav.py`.
 - **Teste de fumaça:** `orcamento/fumaca.py` roda às 8h05 pelo `atualizar.py`
@@ -340,7 +348,9 @@ ficam em `davs/entrada/<id>.xlsx` e `davs/pdf/` (fora do git). A cada volta, o
   CNPJs válidos a um dígito de distância (`cnpjs_vizinhos`) e sugere se achar um só. Nunca escolhe.
 - `.env` do Cotafrete: `HSE_USUARIO`, `HSE_SENHA`, `HSE_CLIENT_ID`,
   `DAV_DRY_RUN`, `DAV_HEADLESS`, `IA`, `IA_MODELO`, `ANTHROPIC_API_KEY`,
-  `DAV_API_TOKEN` (API do DAV para o Maestro; igual ao `COTAFRETE_TOKEN` do gerenciador),
+  `COTAFRETE_SSO_SEGREDO` (login pelo Maestro, 32+ caracteres, exigido),
+  `MAESTRO_ORIGENS` (origens que podem enquadrar o DAV; padrão
+  `https://maestro.ventura.inf.br`), `DAV_API_TOKEN` (API do DAV para o Maestro; igual ao `COTAFRETE_TOKEN` do gerenciador),
   `IA_LIMITE_DIA_USD` (padrão 0,30), `SMTP_USER` e `SMTP_PASSWORD` (resumo diário de erros por e-mail, `core/resumo_email.py`, às 19h pelo `atualizar.py`; destino em `RESUMO_EMAIL_PARA`). Senha e chave nunca em log, banco,
   relatório ou tela. `GITHUB_TOKEN_ISSUES` (opcional): token fine-grained só com
   Issues read/write no `enzozon/cotafrete`; com ele, diagnóstico com culpa robo e

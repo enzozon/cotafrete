@@ -108,6 +108,34 @@ def test_entrar_sem_segredo(cli, monkeypatch):
     assert cli.get("/maestro/entrar", params={"bilhete": gerar()}).status_code == 503
 
 
+def test_entrar_segredo_curto(cli, monkeypatch):
+    curto = "x" * 31
+    monkeypatch.setenv("COTAFRETE_SSO_SEGREDO", curto)
+    assert cli.get("/maestro/entrar", params={"bilhete": gerar(segredo=curto)}).status_code == 503
+
+
+def test_entrar_sem_cache(cli):
+    r = cli.get("/maestro/entrar", params={"bilhete": gerar()})
+    assert r.status_code == 303 and r.headers["cache-control"] == "no-store"
+    assert cli.get("/maestro/entrar", params={"bilhete": "x.y"}).headers["cache-control"] == "no-store"
+
+
+def test_dav_tem_script_de_moldura(cli):
+    cli.get("/maestro/entrar", params={"bilhete": gerar()})
+    assert "data-moldura" in cli.get("/dav").text
+
+
+def test_dav_sem_sessao_em_iframe_da_401(cli):
+    r = cli.get("/dav", headers={"Sec-Fetch-Dest": "iframe"})
+    assert r.status_code == 401
+    assert "Este acesso expirou. Feche e abra de novo pelo Maestro." in r.text
+
+
+def test_dav_sem_sessao_fora_de_iframe_redireciona(cli):
+    r = cli.get("/dav")
+    assert r.status_code == 303 and r.headers["location"] == "/login"
+
+
 def test_entrar_conta_ambigua(cli, app_web):
     app_web.banco.criar_conta("Ana")
     app_web.banco.criar_conta("ANA")
@@ -135,7 +163,8 @@ def test_ler_bilhete_base64_estrito():
     assert ler_bilhete(_assinar_parte(parte[:10] + "!" + parte[10:]), SEGREDO, AGORA) is None
 
 
-def test_iframe_liberado_no_dav(cli):
+def test_iframe_liberado_no_dav(cli, monkeypatch):
+    monkeypatch.delenv("MAESTRO_ORIGENS", raising=False)
     cli.get("/maestro/entrar", params={"bilhete": gerar(), "destino": "/dav"})
     r = cli.get("/dav")
     assert r.status_code == 200

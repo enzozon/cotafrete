@@ -76,3 +76,11 @@ def test_vincular_transfere_davs(banco):
     assert banco.dav(o, "micheli") is None
     assert banco.conta_do_dono_maestro("maestro:MICHELI") == "micheli"
     assert banco.conta_do_dono_maestro("maestro:nao-existe") is None
+
+
+def test_remover_conta_limpa_vinculos(banco):
+    banco.criar_conta("carla")
+    banco.vincular_maestro("carla", ["maestro:CARLA"])
+    assert banco.conta_do_dono_maestro("maestro:CARLA") == "carla"
+    assert banco.remover_conta("carla") is True
+    assert banco.conta_do_dono_maestro("maestro:CARLA") is None

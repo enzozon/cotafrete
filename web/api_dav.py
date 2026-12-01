@@ -18,8 +18,8 @@ também vale: reenviar a mesma planilha devolve o DAV que já existe.
 Estado `incerto` nunca é refeito sozinho: quem decide é o vendedor/admin,
 depois de conferir no HSE (gerar em dobro em produção é pior que esperar).
 
-Dono no banco: `maestro:<vendedor>` — a trava do hash fica por vendedor e o
-/adm/dav mostra de onde veio. A coluna `api_cotacao` marca a linha da API.
+Dono no banco: a conta vinculada quando existe, senão `maestro:<vendedor>` — a
+trava do hash fica por dono e o /adm/dav mostra de onde veio. A coluna `api_cotacao` marca a linha da API.
 """
 
 from __future__ import annotations

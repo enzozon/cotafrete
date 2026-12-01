@@ -87,13 +87,19 @@ def destino_seguro(destino: str) -> str:
 
 def _pagina(status: int, frase: str) -> HTMLResponse:
     return HTMLResponse(f"<!doctype html><meta charset=utf-8><p>{frase}</p>",
-                        status_code=status)
+                        status_code=status, headers={"Cache-Control": "no-store"})
+
+
+def pagina_expirou() -> HTMLResponse:
+    r = _pagina(401, _FRASE_EXPIROU)
+    r.headers["Cache-Control"] = "no-store"
+    return r
 
 
 @router.get("/maestro/entrar")
 def entrar(request: Request, bilhete: str = "", destino: str = "/dav"):
     segredo = os.environ.get("COTAFRETE_SSO_SEGREDO", "")
-    if not segredo:
+    if len(segredo) < 32:
         return _pagina(503, "Login pelo Maestro não configurado.")
     agora = int(time.time())
     dados = ler_bilhete(bilhete, segredo, agora)
@@ -107,4 +113,6 @@ def entrar(request: Request, bilhete: str = "", destino: str = "/dav"):
         return _pagina(409, _FRASE_AMBIGUA)
     donos = ["maestro:" + vendedor] + (["maestro:" + email] if email else [])
     banco.vincular_maestro(conta, donos)
-    return abrir_sessao(conta, pedido_https(request), destino_seguro(destino))
+    resp = abrir_sessao(conta, pedido_https(request), destino_seguro(destino))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp

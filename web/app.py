@@ -227,6 +227,12 @@ async def _cabecalhos_de_seguranca(request: Request, call_next):
     páginas autenticadas. São aditivos: `setdefault` não sobrescreve o que uma
     rota já definiu (há rotas que mandam o próprio `Cache-Control: no-store`)."""
     resp = await call_next(request)
+    # Moldura do Maestro sem sessão: /login não pode ser enquadrado (DENY),
+    # então a tela em branco vira um aviso dentro de /dav, que pode.
+    if (resp.status_code == 303 and resp.headers.get("location") == "/login"
+            and request.headers.get("sec-fetch-dest") == "iframe"
+            and (request.url.path == "/dav" or request.url.path.startswith("/dav/"))):
+        resp = maestro_sso.pagina_expirou()
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     # Só /dav e /maestro/entrar abrem em iframe, e só dentro do Maestro.
     iframe = maestro_sso.cabecalho_de_iframe(request.url.path,
