@@ -70,7 +70,8 @@ def test_destino_seguro():
     from web.maestro_sso import destino_seguro
     for ok in ("/dav", "/dav/12", "/dav?origem=3"):
         assert destino_seguro(ok) == ok
-    for ruim in ("//evil.com", "https://x", "/adm", "/dav/../adm", "/dav\n", "/davx", ""):
+    for ruim in ("//evil.com", "https://x", "/adm", "/dav/../adm", "/dav/%2e%2e/adm",
+                  "/dav/.%2E/adm", "/dav\n","/davx", ""):
         assert destino_seguro(ruim) == "/dav"
 
 
@@ -113,3 +114,22 @@ def test_entrar_conta_ambigua(cli, app_web):
     r = cli.get("/maestro/entrar", params={"bilhete": gerar(v="ana", e="")})
     assert r.status_code == 409
     assert "Conta ambígua no Cotafrete, peça ao administrador." in r.text
+
+
+def _assinar_parte(parte: str) -> str:
+    return parte + "." + _b64(hmac.new(SEGREDO.encode(), parte.encode(), hashlib.sha256).digest())
+
+
+def test_ler_bilhete_recusa_nonce_fora_do_formato():
+    from web.maestro_sso import ler_bilhete
+    agora = int(time.time())
+    assert ler_bilhete(gerar(nonce="aa" * 16), SEGREDO, agora) is not None
+    for ruim in ("x", "AA" * 16, "aa" * 15, "aa" * 17, "zz" * 16, "aa" * 16 + "\n"):
+        assert ler_bilhete(gerar(nonce=ruim), SEGREDO, agora) is None
+
+
+def test_ler_bilhete_base64_estrito():
+    from web.maestro_sso import ler_bilhete
+    parte = BILHETE.split(".")[0]
+    assert ler_bilhete(_assinar_parte(parte), SEGREDO, AGORA) is not None   # controle
+    assert ler_bilhete(_assinar_parte(parte[:10] + "!" + parte[10:]), SEGREDO, AGORA) is None

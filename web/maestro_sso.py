@@ -30,13 +30,16 @@ abrir_sessao = None
 pedido_https = None
 
 _JANELA_S = 120
-_DESTINO = re.compile(r"^/dav([/?][A-Za-z0-9_\-/?=&%.]*)?$")
+# Sem `%`: `%2e%2e` seria segmento `..` codificado e o navegador o resolveria.
+_DESTINO = re.compile(r"^/dav([/?][A-Za-z0-9_\-/?=&.]*)?$")
+_NONCE = re.compile(r"[0-9a-f]{32}")
 _FRASE_EXPIROU = "Este acesso expirou. Feche e abra de novo pelo Maestro."
 _FRASE_AMBIGUA = "Conta ambígua no Cotafrete, peça ao administrador."
 
 
 def _desfazer_b64(texto: str) -> bytes:
-    return base64.urlsafe_b64decode(texto + "=" * (-len(texto) % 4))
+    # validate=True: caractere fora do alfabeto base64url invalida o bilhete.
+    return base64.b64decode(texto + "=" * (-len(texto) % 4), altchars=b"-_", validate=True)
 
 
 def ler_bilhete(bilhete: str, segredo: str, agora: int) -> dict | None:
@@ -54,7 +57,7 @@ def ler_bilhete(bilhete: str, segredo: str, agora: int) -> dict | None:
             return None
         if not isinstance(dados.get("v"), str) or not dados["v"].strip():
             return None
-        if not isinstance(dados.get("nonce"), str) or not dados["nonce"]:
+        if not isinstance(dados.get("nonce"), str) or not _NONCE.fullmatch(dados["nonce"]):
             return None
         return dados
     except (ValueError, KeyError, TypeError, AttributeError, binascii.Error):
