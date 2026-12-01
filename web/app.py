@@ -76,7 +76,7 @@ from core.evidencias import limpar_antigas, montar_zip_de_prints
 from core.retentativa import (
     ESPERA_MAXIMA_S, SEM_REPETICAO, TENTATIVAS_MAXIMAS, cotar_com_retentativa,
 )
-from web import adm, adm_dav, adm_me, api_dav, dav_ui, me_extensao, me_ui, transportadoras
+from web import adm, adm_dav, adm_me, api_dav, dav_ui, maestro_sso, me_extensao, me_ui, transportadoras
 from web.ficha_ui import (
     ficha_da_cotacao, kg as _kg, pagador_da_cotacao, peso_por_volume,
     quando as quando_humano, quem_e as _quem,
@@ -312,6 +312,7 @@ app.include_router(dav_ui.router)
 # /adm, que ele lê por `adm.banco`.
 app.include_router(adm_me.router)
 app.include_router(adm_dav.router)
+app.include_router(maestro_sso.router)   # login pelo Maestro (bilhete assinado)
 app.include_router(api_dav.router)   # o gerenciador do Maestro gera o DAV por aqui (token)
 me_ui.banco = banco
 dav_ui.banco = banco
@@ -1042,8 +1043,8 @@ def tela_login() -> str:
     return _tela_login()
 
 
-def _abrir_sessao(nome: str, https: bool = False) -> RedirectResponse:
-    r = RedirectResponse("/", status_code=303)
+def _abrir_sessao(nome: str, https: bool = False, destino: str = "/") -> RedirectResponse:
+    r = RedirectResponse(destino, status_code=303)
     # httponly: JavaScript não lê, então um XSS não leva a sessão embora.
     # samesite=lax: site de terceiro não consegue postar cotação em nome de
     # quem está logado.
@@ -1053,6 +1054,11 @@ def _abrir_sessao(nome: str, https: bool = False) -> RedirectResponse:
                  max_age=sessao.DIAS_DE_SESSAO * 86400, httponly=True,
                  samesite="lax", secure=cookie_seguro(https))
     return r
+
+
+maestro_sso.banco = banco
+maestro_sso.abrir_sessao = _abrir_sessao
+maestro_sso.pedido_https = _pedido_https
 
 
 def _recusar(erro: str, nome: str = ""):
