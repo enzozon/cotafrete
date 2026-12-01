@@ -143,11 +143,14 @@ async def _vida(_app):
             print(f"[cotafrete] Della Volpe: lendo as propostas em "
                   f"{INGESTOR.cx.usuario} a cada "
                   f"{INGESTOR.cx.intervalo_s} s.")
-    if SESSAO_PORTAIS is None:
-        # Visita Generoso e Favorita no Chrome do robô para a sessão que uma
-        # pessoa logou não expirar (o login tem captcha; carriers/generoso/
-        # chrome_real.py).
+    if SESSAO_PORTAIS is None and os.getenv("PORTAIS_CHROME", "1") != "0":
+        # Abre o Chrome do robô com o login da Generoso e da Favorita para
+        # uma pessoa entrar (o login tem captcha), e depois visita os portais
+        # para a sessão não expirar. carriers/generoso/chrome_real.py.
+        # PORTAIS_CHROME=0 desliga (os testes desligam no conftest).
         SESSAO_PORTAIS = chrome_real.manter_sessao()
+        print("[cotafrete] Generoso/Favorita: Chrome do robô aberto; logue "
+              "nas abas de login que aparecerem.")
     yield
     if INGESTOR is not None:
         INGESTOR.parar.set()

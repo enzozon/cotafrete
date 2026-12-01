@@ -18,9 +18,11 @@ Como fica:
   portal desconfiar.
 - A cotação conecta o Playwright por CDP (`connect_over_cdp`), abre uma aba,
   faz o serviço e fecha SÓ a aba. O Chrome continua aberto.
-- `manter_sessao` roda no servidor (web/app.py) e visita o painel de cada
-  portal de tempos em tempos, pelo endpoint HTTP da porta de depuração, sem
-  conectar automação nenhuma. É o que mantém a sessão viva entre cotações.
+- `manter_sessao` roda no servidor (web/app.py). Assim que o Cotafrete
+  sobe, ele abre o Chrome do robô e deixa a tela de login aberta em cada
+  portal deslogado. Depois visita o painel de cada portal de tempos em
+  tempos, pelo endpoint HTTP da porta de depuração, sem conectar automação
+  nenhuma. É o que mantém a sessão viva entre cotações.
 
 Sessão caída não se conserta sozinha: a cotação sai INTERVENCAO_NECESSARIA
 (`SessaoExpirada`), e o robô deixa uma aba aberta no login para a pessoa.
@@ -161,46 +163,63 @@ def deixar_login_aberto(url_base: str) -> None:
 
 
 def visitar(url_base: str) -> bool:
-    """Abre o painel do portal numa aba, espera e fecha. True = continua
-    logado; False = o portal mandou para /login."""
+    """Abre o painel do portal numa aba e espera. True = continua logado, e
+    a aba fecha. False = o portal mandou para /login, e a aba FICA: é nela
+    que a pessoa loga."""
     aba = abrir_aba(url_base + "/dashboard")
+    logado = True
     try:
         time.sleep(ABA_ABERTA_S)
         url = next((a.get("url", "") for a in abas()
                     if a.get("id") == aba.get("id")), "")
+        logado = "/login" not in url
     finally:
-        fechar_aba(aba["id"])
-    return "/login" not in url
+        if logado:
+            fechar_aba(aba["id"])
+    return logado
 
 
 def manter_sessao(parar: threading.Event | None = None,
                   avisar=print) -> threading.Event:
-    """Laço em segundo plano que visita os portais a cada
-    INTERVALO_MANTER_S. Não sobe o Chrome: se ele não está no ar, espera a
-    próxima volta (quem sobe é a cotação ou o script de login).
+    """Laço em segundo plano. A primeira volta é na hora: abre o Chrome do
+    robô e, em cada portal deslogado, deixa a tela de login aberta para a
+    pessoa entrar. Depois, uma volta a cada INTERVALO_MANTER_S visita os
+    portais para a sessão não expirar. Chrome fechado no meio do dia volta a
+    abrir na volta seguinte.
 
     Devolve o Event que para o laço."""
     parar = parar or threading.Event()
     caidos: set[str] = set()
 
-    def laco() -> None:
-        while not parar.wait(INTERVALO_MANTER_S):
-            if not porta_aberta():
+    def volta() -> None:
+        try:
+            garantir_aberto()
+        except Exception as exc:  # noqa: BLE001 — o laço não pode morrer
+            avisar(f"[cotafrete] Chrome do robô não abriu ({exc}).")
+            return
+        for nome, url_base in PORTAIS.items():
+            try:
+                logado = visitar(url_base)
+            except Exception as exc:  # noqa: BLE001 — o laço não pode morrer
+                avisar(f"[cotafrete] {nome}: visita da sessão falhou "
+                       f"({exc!r}).")
                 continue
-            for nome, url_base in PORTAIS.items():
-                try:
-                    logado = visitar(url_base)
-                except Exception as exc:  # noqa: BLE001 — o laço não pode morrer
-                    avisar(f"[cotafrete] {nome}: visita da sessão falhou "
-                           f"({exc!r}).")
-                    continue
-                if logado:
-                    caidos.discard(nome)
-                elif nome not in caidos:
-                    caidos.add(nome)
-                    deixar_login_aberto(url_base)
-                    avisar(f"[cotafrete] {nome}: a sessão do Chrome do robô "
-                           f"caiu. Entre à mão em {url_base}/login.")
+            if logado:
+                caidos.discard(nome)
+                continue
+            # A aba da visita ficou no login; esta só abre outra se a pessoa
+            # tiver fechado aquela.
+            deixar_login_aberto(url_base)
+            if nome not in caidos:
+                caidos.add(nome)
+                avisar(f"[cotafrete] {nome}: entre à mão no Chrome do robô "
+                       f"({url_base}/login). Depois o Cotafrete mantém a "
+                       "sessão ativa.")
+
+    def laco() -> None:
+        volta()
+        while not parar.wait(INTERVALO_MANTER_S):
+            volta()
 
     threading.Thread(target=laco, name="chrome-portais", daemon=True).start()
     return parar
