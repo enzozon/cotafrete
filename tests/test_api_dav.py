@@ -232,3 +232,27 @@ def test_token_nao_vaza_em_texto_limpo(monkeypatch):
     from orcamento.processador import _sem_segredo
     monkeypatch.setenv("DAV_API_TOKEN", TOKEN)
     assert _sem_segredo(f"erro com {TOKEN}") == "erro com ***"
+
+
+def test_api_grava_na_conta_vinculada(cli, app_web, tmp_path):
+    app_web.banco.vincular_maestro("micheli", ["maestro:MICHELI"])
+    r = enviar(cli, criar(tmp_path), vendedor="MICHELI")
+    assert r.status_code == 201
+    d = app_web.banco.dav(r.json()["id"], "micheli")
+    assert d is not None and d["api_cotacao"] == "301015"
+
+
+def test_api_consulta_dav_transferido(cli, app_web, tmp_path):
+    r = enviar(cli, criar(tmp_path), vendedor="MICHELI")
+    dav_id = r.json()["id"]
+    estado = cli.get(f"/api/dav/{dav_id}", headers=CAB).json()["estado"]
+    app_web.banco.vincular_maestro("micheli", ["maestro:MICHELI"])
+    assert app_web.banco.dav(dav_id, "micheli") is not None   # mudou de dono
+    r2 = cli.get(f"/api/dav/{dav_id}", headers=CAB)
+    assert r2.status_code == 200 and r2.json()["estado"] == estado
+
+
+def test_api_nao_le_dav_da_tela_de_conta_vinculada(cli, app_web):
+    app_web.banco.vincular_maestro("micheli", ["maestro:MICHELI"])
+    dav_id = app_web.banco.dav_criar("micheli", "x.xlsx", "h", "C")
+    assert cli.get(f"/api/dav/{dav_id}", headers=CAB).status_code == 404

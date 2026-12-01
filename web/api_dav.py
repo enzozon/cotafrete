@@ -84,7 +84,7 @@ def _conferir_token(authorization: str | None) -> None:
 def _da_api(dav_id: int) -> dict:
     """Só as linhas que a API criou: o token não abre DAV da tela /dav."""
     d = no_banco(banco.dav, dav_id, None)
-    if d is None or not d.get("api_cotacao") or not str(d.get("usuario", "")).startswith(PREFIXO):
+    if d is None or not d.get("api_cotacao"):   # o dono muda quando o vendedor entra pelo Maestro
         raise HTTPException(404, "DAV não encontrado.")
     return d
 
@@ -97,7 +97,7 @@ def receber(planilha: UploadFile = File(...), vendedor: str = Form(...), cotacao
     vendedor, cotacao = vendedor.strip(), cotacao.strip()
     if not _CAMPO.match(vendedor) or not _CAMPO.match(cotacao):
         raise HTTPException(400, "vendedor e cotacao são obrigatórios (até 60 letras, números, . _ - / @).")
-    usuario = PREFIXO + vendedor
+    usuario = no_banco(banco.conta_do_dono_maestro, PREFIXO + vendedor) or PREFIXO + vendedor
     nome = Path(planilha.filename or "planilha.xlsx").name
     if not nome.lower().endswith(".xlsx"):
         return _recusar(usuario, nome, cotacao, ["Envie um arquivo .xlsx (a PLANILHA-BASE v3)."])
