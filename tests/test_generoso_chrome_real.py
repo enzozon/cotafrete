@@ -13,6 +13,7 @@ Nada aqui abre navegador nem toca a rede.
 
 from __future__ import annotations
 
+import time
 from unittest.mock import MagicMock
 
 import pytest
@@ -105,17 +106,66 @@ def test_so_uma_aba_de_login_por_portal(monkeypatch):
     assert abertas == ["https://cliente.favorita.com.br/login"]
 
 
-@pytest.mark.parametrize("url_final, logado", [
-    ("https://cliente.generoso.com.br/dashboard", True),
-    ("https://cliente.generoso.com.br/login", False),
+@pytest.mark.parametrize("url_final, logado, fechadas", [
+    ("https://cliente.generoso.com.br/dashboard", True, ["7"]),
+    # Deslogado, a aba da visita fica: é nela que a pessoa loga.
+    ("https://cliente.generoso.com.br/login", False, []),
 ])
-def test_a_visita_abre_fecha_e_diz_se_caiu(monkeypatch, url_final, logado):
-    fechadas: list[str] = []
+def test_a_visita_diz_se_caiu_e_so_fecha_a_aba_logada(
+        monkeypatch, url_final, logado, fechadas):
+    fechou: list[str] = []
     monkeypatch.setattr(chrome_real, "ABA_ABERTA_S", 0)
     monkeypatch.setattr(chrome_real, "abrir_aba", lambda url: {"id": "7"})
     monkeypatch.setattr(chrome_real, "abas",
                         lambda: [{"id": "7", "url": url_final}])
-    monkeypatch.setattr(chrome_real, "fechar_aba", fechadas.append)
+    monkeypatch.setattr(chrome_real, "fechar_aba", fechou.append)
 
     assert chrome_real.visitar("https://cliente.generoso.com.br") is logado
-    assert fechadas == ["7"], "a aba da visita não pode ficar aberta"
+    assert fechou == fechadas
+
+
+def test_na_subida_abre_o_chrome_e_o_login_de_quem_esta_deslogado(
+        monkeypatch):
+    """O que a pessoa vê ao iniciar o Cotafrete: o Chrome do robô com a tela
+    de login de cada portal deslogado. Logado, nada para fazer."""
+    subiu: list[bool] = []
+    logins: list[str] = []
+    avisos: list[str] = []
+    monkeypatch.setattr(chrome_real, "garantir_aberto",
+                        lambda *u: subiu.append(True))
+    monkeypatch.setattr(chrome_real, "visitar",
+                        lambda url: "generoso" not in url)
+    monkeypatch.setattr(chrome_real, "deixar_login_aberto", logins.append)
+    monkeypatch.setattr(chrome_real, "INTERVALO_MANTER_S", 3600)
+
+    parar = chrome_real.manter_sessao(avisar=avisos.append)
+    try:
+        for _ in range(100):
+            if avisos:
+                break
+            time.sleep(0.02)
+    finally:
+        parar.set()
+
+    assert subiu, "a primeira volta é na subida, sem esperar o intervalo"
+    assert logins == ["https://cliente.generoso.com.br"]
+    assert len(avisos) == 1 and "Generoso" in avisos[0]
+
+
+def test_chrome_que_nao_abre_nao_derruba_o_laco(monkeypatch):
+    avisos: list[str] = []
+
+    def falhar(*u):
+        raise RuntimeError("não achei o Google Chrome instalado")
+
+    monkeypatch.setattr(chrome_real, "garantir_aberto", falhar)
+    monkeypatch.setattr(chrome_real, "INTERVALO_MANTER_S", 3600)
+    parar = chrome_real.manter_sessao(avisar=avisos.append)
+    try:
+        for _ in range(100):
+            if avisos:
+                break
+            time.sleep(0.02)
+    finally:
+        parar.set()
+    assert avisos and "Chrome" in avisos[0]

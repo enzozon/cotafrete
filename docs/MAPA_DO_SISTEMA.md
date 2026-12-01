@@ -80,16 +80,20 @@ mais (`carriers/generoso/chrome_real.py`):
 - O Chrome **instalado** roda com o perfil `perfil_chrome_portais/` (fora do
   git, guarda os cookies) e a porta de depuração 9223 em 127.0.0.1
   (`PORTAIS_CHROME_PORTA`). Quem alcança a porta usa a sessão logada.
-- Uma pessoa loga uma vez: `python -m carriers.generoso.chrome_real` abre as
-  duas telas de login. Nada se conecta ao Chrome antes do login passar.
+- Ao iniciar o Cotafrete, o lifespan do `web/app.py` abre o Chrome do robô
+  e deixa a tela de login aberta em cada portal deslogado. Uma pessoa loga
+  ali. `python -m carriers.generoso.chrome_real` faz o mesmo à mão. Nada se
+  conecta ao Chrome antes do login passar. `PORTAIS_CHROME=0` desliga (o
+  `tests/conftest.py` desliga).
 - A cotação (`_abrir_pagina`) conecta por `connect_over_cdp`, abre uma aba,
   e no fim fecha só a aba. Se o Chrome não estiver aberto, ela o abre.
 - `_entrar` não loga. Ele confere a sessão: se caiu em /login, levanta
   `SessaoExpirada` (INTERVENCAO_NECESSARIA, sem repetir) e deixa uma aba de
   login aberta.
-- O lifespan do `web/app.py` roda `manter_sessao`: a cada 10 min
-  (`PORTAIS_MANTER_MIN`) abre o /dashboard de cada portal numa aba pelo
-  endpoint HTTP da porta, sem automação, e fecha. Ainda não foi medido se
+- `manter_sessao` (no lifespan) roda uma volta na subida e outra a cada
+  10 min (`PORTAIS_MANTER_MIN`): reabre o Chrome se ele foi fechado, abre o
+  /dashboard de cada portal numa aba pelo endpoint HTTP da porta, sem
+  automação, e fecha. Se caiu em /login, a aba fica para a pessoa logar. Ainda não foi medido se
   isso basta para a sessão não expirar.
 
 ### Generoso e Favorita: um portal, duas contas

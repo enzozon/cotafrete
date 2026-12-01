@@ -32,6 +32,12 @@ if hasattr(time, "tzset"):
     os.environ["TZ"] = "America/Sao_Paulo"
     time.tzset()
 
+# O lifespan do app abre o Chrome do robô da Generoso/Favorita
+# (carriers/generoso/chrome_real.py). Teste com `with TestClient(app)` não
+# pode abrir Chrome nenhum: desligado antes de qualquer import, e o
+# load_dotenv(override=False) do app não sobrescreve.
+os.environ["PORTAIS_CHROME"] = "0"
+
 # A Della Volpe só é automática com DV_AUTOMATICA_DESDE no .env — e o .env é
 # o de QUEM RODA os testes. Numa máquina com ela ligada, os testes que supõem
 # "assistida" quebravam; numa sem, quebravam os que supõem "automática". Os
