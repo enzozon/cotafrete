@@ -133,3 +133,34 @@ def test_ler_bilhete_base64_estrito():
     parte = BILHETE.split(".")[0]
     assert ler_bilhete(_assinar_parte(parte), SEGREDO, AGORA) is not None   # controle
     assert ler_bilhete(_assinar_parte(parte[:10] + "!" + parte[10:]), SEGREDO, AGORA) is None
+
+
+def test_iframe_liberado_no_dav(cli):
+    cli.get("/maestro/entrar", params={"bilhete": gerar(), "destino": "/dav"})
+    r = cli.get("/dav")
+    assert r.status_code == 200
+    assert r.headers["content-security-policy"] == "frame-ancestors https://maestro.ventura.inf.br"
+    assert "x-frame-options" not in r.headers
+
+
+def test_iframe_bloqueado_fora_do_dav(cli):
+    r = cli.get("/login")
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["content-security-policy"] == "frame-ancestors 'none'"
+
+
+def test_iframe_caminho_parecido():
+    from web.maestro_sso import cabecalho_de_iframe
+    o = "https://maestro.ventura.inf.br"
+    assert cabecalho_de_iframe("/davx", o) is None
+    assert cabecalho_de_iframe("/dav", o) == "frame-ancestors " + o
+    assert cabecalho_de_iframe("/dav/x", o) == "frame-ancestors " + o
+    assert cabecalho_de_iframe("/maestro/entrar", o) == "frame-ancestors " + o
+    assert cabecalho_de_iframe("/dav", "") is None
+
+
+def test_iframe_origens_vazias_desliga(cli, monkeypatch):
+    monkeypatch.setenv("MAESTRO_ORIGENS", "")
+    cli.get("/maestro/entrar", params={"bilhete": gerar(), "destino": "/dav"})
+    r = cli.get("/dav")
+    assert r.headers["x-frame-options"] == "DENY"

@@ -228,7 +228,13 @@ async def _cabecalhos_de_seguranca(request: Request, call_next):
     rota já definiu (há rotas que mandam o próprio `Cache-Control: no-store`)."""
     resp = await call_next(request)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-    resp.headers.setdefault("X-Frame-Options", "DENY")
+    # Só /dav e /maestro/entrar abrem em iframe, e só dentro do Maestro.
+    iframe = maestro_sso.cabecalho_de_iframe(request.url.path,
+                                             maestro_sso.origens_do_maestro())
+    if iframe is None:
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+    elif "X-Frame-Options" in resp.headers:
+        del resp.headers["X-Frame-Options"]
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     resp.headers.setdefault("Permissions-Policy",
                             "geolocation=(), microphone=(), camera=()")
@@ -236,7 +242,10 @@ async def _cabecalhos_de_seguranca(request: Request, call_next):
     # Não restringe script/style porque a interface usa inline por toda parte;
     # uma CSP de script aqui quebraria a tela sem aviso. Endurecer depois, com
     # nonce, é um passo à parte.
-    resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    if iframe is None:
+        resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    else:
+        resp.headers["Content-Security-Policy"] = iframe
     if _pedido_https(request):
         resp.headers.setdefault("Strict-Transport-Security",
                                 "max-age=31536000; includeSubDomains")

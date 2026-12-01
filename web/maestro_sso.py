@@ -37,6 +37,20 @@ _FRASE_EXPIROU = "Este acesso expirou. Feche e abra de novo pelo Maestro."
 _FRASE_AMBIGUA = "Conta ambígua no Cotafrete, peça ao administrador."
 
 
+def origens_do_maestro() -> str:
+    """Origens do Maestro que podem enquadrar o DAV (vazio = ninguém)."""
+    return os.environ.get("MAESTRO_ORIGENS", "https://maestro.ventura.inf.br").strip()
+
+
+def cabecalho_de_iframe(caminho: str, origens: str) -> str | None:
+    """Valor de CSP que libera o iframe só para o Maestro, ou None (bloqueio padrão)."""
+    if not origens:
+        return None
+    if caminho == "/dav" or caminho.startswith("/dav/") or caminho == "/maestro/entrar":
+        return "frame-ancestors " + origens
+    return None
+
+
 def _desfazer_b64(texto: str) -> bytes:
     # validate=True: caractere fora do alfabeto base64url invalida o bilhete.
     return base64.b64decode(texto + "=" * (-len(texto) % 4), altchars=b"-_", validate=True)
