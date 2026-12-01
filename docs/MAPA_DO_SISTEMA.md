@@ -464,6 +464,7 @@ qualquer mudança no fluxo, pelo hash do arquivo no servidor.
 | `planilha_portal.py` | confere planilha × portal todo dia | linhas canceladas ficam em `conferencia_ignorar.json` |
 | `sync_planilha_portal.py` | merge de três pontas, prévia padrão; tarefa própria às 12:30 | primeira gravação só inicializa a foto; conflitos, exclusões e histórico antigo não são sobrescritos. PEDIDO/RFQ/PRODUTO exigem revisão |
 | `planilha_edicao.py` | atualiza células e acrescenta linhas no XML do Excel | compartilha `nf_planilha.trava` com o gravador de NF; fórmulas e estruturas não suportadas bloqueiam a operação |
+| `sync_cotacoes_planilha.py` | fim do dia: COTAÇÕES.json → aba COTAÇÃO da planilha (cotação nova inteira + RESPOSTA/VENDEDOR) e, com `--pedidos-tambem`, mais uma passada do `sync_planilha_portal` | só **lê** o COTAÇÕES.json. Chave = número da cotação; sem estado, então cotação apagada da planilha volta na rodada seguinte. Vazio no JSON não apaga, RESPONDIDO não volta, texto livre na RESPOSTA fica. Usa `nf_planilha.trava`; Excel aberto = adia. Tarefa `AtualizarPlanilhaAntiga.bat` a partir das 18:00 |
 
 Cadastro, NF e sincronização bidirecional compartilham `sync_nf.trava`.
 A sincronização adquire depois `nf_planilha.trava`, sempre nessa ordem; não

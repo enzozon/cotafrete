@@ -293,3 +293,53 @@ Respostas: `progresso_sincronizacao` e `retorno_sincronizacao`.
 Instalação: copiar `maestro.py` e `sync_planilha_portal.py` para `sync_nf\cruzar_nf`
 (com as tarefas do Agendador paradas, como na seção acima) e reiniciar pelo
 `ReiniciarServicoNF.bat`. O serviço de NF não é atualizado pelo atualizador automático.
+
+---
+
+# Planilha antiga no fim do dia (aba COTAÇÃO + segunda passada de pedidos)
+
+Arquivos novos: `cruzar_nf\sync_cotacoes_planilha.py` e `cruzar_nf\AtualizarPlanilhaAntiga.bat`.
+Nenhum arquivo existente do serviço muda.
+
+## 1. Cópia (sem rotina rodando)
+
+```powershell
+$codigoSync = 'C:\caminho\sync_nf'
+$travasSync = '\SERVIDOR2\Publico\ALLAN\database\sync_nf'
+if ((Test-Path "$travasSync\sync_nf.trava") -or (Test-Path "$travasSync\nf_planilha.trava")) { throw 'Rotina trabalhando: aguardar.' }
+foreach ($nome in @('sync_cotacoes_planilha.py','AtualizarPlanilhaAntiga.bat')) {
+    Copy-Item -LiteralPath (Join-Path "$repoSync\cruzar_nf" $nome) -Destination "$codigoSync\cruzar_nf"
+}
+```
+
+## 2. Prévia (não grava nada)
+
+```bat
+cd /d "C:\caminho\sync_nf"
+cruzar_nf\AtualizarPlanilhaAntiga.bat
+```
+
+Conferir `linhas_novas` (na primeira vez, as ~2.900 cotações que faltam desde que
+a planilha parou) e `celulas_atualizadas`. Leva uns 20 s.
+
+## 3. Primeira gravação com a planilha fechada, depois o agendamento
+
+```bat
+cruzar_nf\AtualizarPlanilhaAntiga.bat --gravar
+schtasks /Create /TN "Maestro Planilha Antiga" /TR "\"C:\caminho\sync_nf\cruzar_nf\AtualizarPlanilhaAntiga.bat\" --gravar --diario --pedidos-tambem" /SC DAILY /ST 18:00 /RI 15 /DU 04:00 /RU USUARIO /RP *
+```
+
+Substituir caminho e usuário reais. Abrir a planilha e conferir o fim da aba COTAÇÃO.
+Excel aberto na hora: a rodada adia e o Agendador tenta de novo a cada 15 min até 22:00.
+Não usar `/K`.
+
+## 4. Conferir e voltar atrás
+
+```powershell
+Get-Content -LiteralPath "$codigoSync\logs\planilha_antiga.log" -Tail 60
+Get-Content -LiteralPath "$travasSync\sync_cotacoes_planilha.json"
+```
+
+Desligar: `schtasks /Change /TN "Maestro Planilha Antiga" /DISABLE`. A planilha de antes
+de cada gravação fica em `$travasSync\backups_planilha\PLANILHA antes das cotacoes *.xlsx`;
+antes de restaurar, fechar o Excel e comparar (pode haver edição humana depois).
