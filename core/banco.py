@@ -11,7 +11,9 @@ acumula erro de arredondamento, e frete é dinheiro de cliente.
 from __future__ import annotations
 
 import re
+import secrets
 import sqlite3
+import unicodedata
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -188,6 +190,18 @@ CREATE TABLE IF NOT EXISTS conta (
     -- Corte de logout: cookie emitido ANTES deste instante não vale mais.
     -- É o que faz "Sair" derrubar a sessão no servidor, não só no navegador.
     sessoes_ate TEXT
+);
+
+-- Login pelo Maestro: nonce do bilhete (uso único; vencidos são apagados).
+CREATE TABLE IF NOT EXISTS sso_nonce (
+    nonce     TEXT PRIMARY KEY,
+    expira_em INTEGER NOT NULL
+);
+
+-- Dono "maestro:*" (DAV feito antes de a conta existir) -> conta do Cotafrete.
+CREATE TABLE IF NOT EXISTS conta_maestro (
+    dono  TEXT PRIMARY KEY,
+    conta TEXT NOT NULL
 );
 
 -- Convite de primeiro acesso. O admin cria a conta e gera um convite; a
@@ -409,6 +423,17 @@ def _data(valor: str | None) -> date | None:
 def origem_corrigivel(d: dict) -> bool:
     """Envio que o vendedor pode corrigir com uma nova planilha."""
     return d["estado"] in ("erro", "rejeitado") or (d["estado"] == "rascunho" and d.get("conferencia") == "erros")
+
+
+class ContaAmbigua(Exception):
+    """Mais de uma conta com o mesmo nome, ignorando caixa e acento."""
+
+
+def _nome_solto(texto: str) -> str:
+    """Nome sem acento, sem espaço nas pontas e sem caixa, para comparar."""
+    sem = "".join(c for c in unicodedata.normalize("NFKD", texto)
+                  if not unicodedata.combining(c))
+    return sem.strip().casefold()
 
 
 class Banco:
@@ -945,6 +970,65 @@ class Banco:
                 (senha_hash, datetime.now().isoformat(timespec="seconds"),
                  nome))
             return cur.rowcount == 1
+
+    def contas_por_nome_solto(self, nome: str) -> list[dict]:
+        """Contas cujo nome, sem acento e sem caixa, é igual ao de `nome`."""
+        alvo = _nome_solto(nome)
+        return [c for c in self.contas() if _nome_solto(c["nome"]) == alvo]
+
+    def garantir_conta_maestro(self, nome: str) -> tuple[str, bool]:
+        """Conta do vendedor que entrou pelo Maestro: `(nome_da_conta, criada)`.
+
+        Reaproveita a conta que já existe com outra caixa/acento. Se achar
+        duas ou mais, levanta ContaAmbigua (não dá para adivinhar). Conta sem
+        senha (convite aberto) recebe senha aleatória: quem entra pelo Maestro
+        não usa senha, e o convite deixa de valer. Senha já definida nunca é
+        trocada (definir_senha só age sobre NULL)."""
+        achadas = self.contas_por_nome_solto(nome)
+        if len(achadas) > 1:
+            raise ContaAmbigua(nome)
+        criada = not achadas
+        if criada:
+            self.criar_conta(nome)
+            conta = self.conta(nome)
+        else:
+            conta = achadas[0]
+        if conta["senha_hash"] is None:
+            self.definir_senha(
+                conta["nome"], sessao.hash_senha(secrets.token_urlsafe(32)))
+        return conta["nome"], criada
+
+    def usar_nonce(self, nonce: str, expira_em: int) -> bool:
+        """True só na primeira vez que o nonce aparece. Apaga os vencidos."""
+        agora = int(datetime.now().timestamp())
+        with closing(self._conectar()) as con, con:
+            con.execute("DELETE FROM sso_nonce WHERE expira_em < ?", (agora,))
+            cur = con.execute(
+                "INSERT OR IGNORE INTO sso_nonce (nonce, expira_em) VALUES (?, ?)",
+                (nonce, expira_em))
+            return cur.rowcount == 1
+
+    def vincular_maestro(self, conta: str, donos: list[str]) -> int:
+        """Amarra os donos `maestro:*` à conta e passa os DAVs deles para ela,
+        na mesma transação. Devolve quantos DAVs mudaram de dono."""
+        if not donos:
+            return 0
+        with closing(self._conectar()) as con, con:
+            con.executemany(
+                "INSERT OR REPLACE INTO conta_maestro (dono, conta) VALUES (?, ?)",
+                [(d, conta) for d in donos])
+            marcas = ",".join("?" * len(donos))
+            cur = con.execute(
+                f"UPDATE dav SET usuario = ? WHERE usuario IN ({marcas})",
+                (conta, *donos))
+            return cur.rowcount
+
+    def conta_do_dono_maestro(self, dono: str) -> str | None:
+        with closing(self._conectar()) as con, con:
+            linha = con.execute(
+                "SELECT conta FROM conta_maestro WHERE dono = ?",
+                (dono,)).fetchone()
+            return linha["conta"] if linha else None
 
     def esquecer_senha(self, nome: str) -> bool:
         """Reabre o convite: a pessoa escolhe outra senha no próximo acesso.
