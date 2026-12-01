@@ -304,6 +304,28 @@ ficam em `davs/entrada/<id>.xlsx` e `davs/pdf/` (fora do git). A cada volta, o
   produto cadastrado). Testes: `tests/test_api_dav.py`. Se alguém fizer
   `setx /M COTAFRETE_HOST 127.0.0.1`, a rede local fecha e o Maestro mostra
   "Cotafrete fora do alcance".
+- **DAV dentro do Maestro** (`web/maestro_sso.py`, `GET /maestro/entrar`): o
+  vendedor abre o Gerar DAV numa janela (iframe) do Maestro, sem digitar senha.
+  O portal manda um bilhete assinado (HMAC-SHA256 com `COTAFRETE_SSO_SEGREDO`,
+  32+ caracteres; sem ele a rota responde 503), válido por 60 s e de uso único
+  (nonce gravado no banco; F5 no iframe com o mesmo bilhete mostra "Este acesso
+  expirou"). A conta do Cotafrete é achada sem olhar caixa/acento ou criada
+  sozinha com senha aleatória (convite aberto vira conta com senha). O login
+  vincula `maestro:<vendedor>` e `maestro:<e-mail>` a essa conta
+  (`Banco.vincular_maestro`) e transfere para ela os DAVs que esses donos já
+  tinham. Conta ambígua responde 409.
+  - **Iframe:** só `/dav`, `/dav/*` e `/maestro/entrar` aceitam moldura, e só das
+    origens em `MAESTRO_ORIGENS` (separadas por espaço; padrão
+    `https://maestro.ventura.inf.br`), via `frame-ancestors`. O resto do site
+    continua com `X-Frame-Options: DENY` (middleware em `web/app.py`).
+  - **API depois do vínculo:** DAV novo da API (`/api/dav`) já grava na conta
+    vinculada (`Banco.conta_do_dono_maestro`; sem vínculo, segue em
+    `maestro:<vendedor>`). Como o dono muda, a API reconhece as linhas dela pela
+    coluna `api_cotacao`, não pelo prefixo do dono: o gerenciador continua
+    consultando `GET /api/dav/{id}` de um DAV que foi transferido. DAV da tela
+    (sem `api_cotacao`) segue invisível para o token. Testes:
+    `tests/test_maestro_sso.py`, `tests/test_maestro_sso_banco.py`,
+    `tests/test_dav_tela.py`, `tests/test_api_dav.py`.
 - **Teste de fumaça:** `orcamento/fumaca.py` roda às 8h05 pelo `atualizar.py`
   (`fumaca_do_dia`, uma tentativa por dia, só seg–sex antes das 18h: fora disso
   o usuário do HSE não loga). Confere um DAV de mentira com
