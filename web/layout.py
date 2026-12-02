@@ -1873,6 +1873,28 @@ CSS_DAV = """
 """
 
 
+# Dentro da janela do Maestro (iframe) só /dav pode ser enquadrado: as outras
+# páginas mandam X-Frame-Options DENY e ficariam em branco. Os links para elas
+# abrem em nova aba, e o "Sair" some (o Fechar é do Maestro; sair mataria a
+# sessão da moldura).
+SCRIPT_MOLDURA = """<script data-moldura>
+(() => {
+  if (window.self === window.top) return;
+  document.querySelectorAll('a[href]').forEach(a => {
+    const bruto = a.getAttribute('href') || '';
+    if (bruto.startsWith('#')) return;
+    let u;
+    try { u = new URL(a.href, location.href); } catch (_) { return; }
+    if (u.origin !== location.origin) return;
+    if (u.pathname === '/sair') { a.style.display = 'none'; return; }
+    if (u.pathname === '/dav' || u.pathname.startsWith('/dav/')) return;
+    a.target = '_blank';
+    a.rel = 'noopener';
+  });
+})();
+</script>"""
+
+
 def pagina(titulo: str, corpo: str, usuario: str | None = None) -> str:
     quem = ""
     if usuario:
@@ -1894,4 +1916,4 @@ def pagina(titulo: str, corpo: str, usuario: str | None = None) -> str:
 <div class="topo"><a class="marca-placa" href="/" aria-label="Ventura Comércio — início"><span class="marca-peca marca-lockup" aria-hidden="true"></span></a>
 {quem}{BOTAO_TEMA}</div>
 <main class="wrap" id="conteudo">{corpo}</main>
-{rodape_do_site(usuario)}{LUPA}{SCRIPT_TEMA}</body></html>"""
+{rodape_do_site(usuario)}{LUPA}{SCRIPT_TEMA}{SCRIPT_MOLDURA}</body></html>"""

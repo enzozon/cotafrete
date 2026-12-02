@@ -76,7 +76,7 @@ from core.evidencias import limpar_antigas, montar_zip_de_prints
 from core.retentativa import (
     ESPERA_MAXIMA_S, SEM_REPETICAO, TENTATIVAS_MAXIMAS, cotar_com_retentativa,
 )
-from web import adm, adm_dav, adm_me, api_dav, dav_ui, me_extensao, me_ui, transportadoras
+from web import adm, adm_dav, adm_me, api_dav, dav_ui, maestro_sso, me_extensao, me_ui, transportadoras
 from web.ficha_ui import (
     ficha_da_cotacao, kg as _kg, pagador_da_cotacao, peso_por_volume,
     quando as quando_humano, quem_e as _quem,
@@ -227,8 +227,20 @@ async def _cabecalhos_de_seguranca(request: Request, call_next):
     páginas autenticadas. São aditivos: `setdefault` não sobrescreve o que uma
     rota já definiu (há rotas que mandam o próprio `Cache-Control: no-store`)."""
     resp = await call_next(request)
+    # Moldura do Maestro sem sessão: /login não pode ser enquadrado (DENY),
+    # então a tela em branco vira um aviso dentro de /dav, que pode.
+    if (resp.status_code == 303 and resp.headers.get("location") == "/login"
+            and request.headers.get("sec-fetch-dest") == "iframe"
+            and (request.url.path == "/dav" or request.url.path.startswith("/dav/"))):
+        resp = maestro_sso.pagina_expirou()
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-    resp.headers.setdefault("X-Frame-Options", "DENY")
+    # Só /dav e /maestro/entrar abrem em iframe, e só dentro do Maestro.
+    iframe = maestro_sso.cabecalho_de_iframe(request.url.path,
+                                             maestro_sso.origens_do_maestro())
+    if iframe is None:
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+    elif "X-Frame-Options" in resp.headers:
+        del resp.headers["X-Frame-Options"]
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     resp.headers.setdefault("Permissions-Policy",
                             "geolocation=(), microphone=(), camera=()")
@@ -236,7 +248,10 @@ async def _cabecalhos_de_seguranca(request: Request, call_next):
     # Não restringe script/style porque a interface usa inline por toda parte;
     # uma CSP de script aqui quebraria a tela sem aviso. Endurecer depois, com
     # nonce, é um passo à parte.
-    resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    if iframe is None:
+        resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    else:
+        resp.headers["Content-Security-Policy"] = iframe
     if _pedido_https(request):
         resp.headers.setdefault("Strict-Transport-Security",
                                 "max-age=31536000; includeSubDomains")
@@ -312,6 +327,7 @@ app.include_router(dav_ui.router)
 # /adm, que ele lê por `adm.banco`.
 app.include_router(adm_me.router)
 app.include_router(adm_dav.router)
+app.include_router(maestro_sso.router)   # login pelo Maestro (bilhete assinado)
 app.include_router(api_dav.router)   # o gerenciador do Maestro gera o DAV por aqui (token)
 me_ui.banco = banco
 dav_ui.banco = banco
@@ -1042,8 +1058,8 @@ def tela_login() -> str:
     return _tela_login()
 
 
-def _abrir_sessao(nome: str, https: bool = False) -> RedirectResponse:
-    r = RedirectResponse("/", status_code=303)
+def _abrir_sessao(nome: str, https: bool = False, destino: str = "/") -> RedirectResponse:
+    r = RedirectResponse(destino, status_code=303)
     # httponly: JavaScript não lê, então um XSS não leva a sessão embora.
     # samesite=lax: site de terceiro não consegue postar cotação em nome de
     # quem está logado.
@@ -1053,6 +1069,11 @@ def _abrir_sessao(nome: str, https: bool = False) -> RedirectResponse:
                  max_age=sessao.DIAS_DE_SESSAO * 86400, httponly=True,
                  samesite="lax", secure=cookie_seguro(https))
     return r
+
+
+maestro_sso.banco = banco
+maestro_sso.abrir_sessao = _abrir_sessao
+maestro_sso.pedido_https = _pedido_https
 
 
 def _recusar(erro: str, nome: str = ""):
