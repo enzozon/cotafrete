@@ -328,7 +328,55 @@ def registrar(sio: Any, config: Dict[str, Any], logger: Any, manager: Any = None
             partes.append(f"{n['ambiguas']} ambígua(s)")
         return "; ".join(partes)
 
-    manuais = {"nf_completo": _nf_completo, "sync_planilha": _sync_planilha}
+    def _caminho_cotacoes(pedidos: str) -> str:
+        if config.get("caminho_cotacoes"):
+            return config["caminho_cotacoes"]
+        return os.path.join(os.path.dirname(os.path.abspath(pedidos)), "COTAÇÕES.json")
+
+    def _resumo_pedidos_previa(r: Dict[str, Any]) -> str:
+        if r.get("primeira_vez"):
+            return "Pedidos — primeira rodada: só registra a foto inicial."
+        acoes = r.get("acoes") or []
+        conta = lambda tipo, destino: sum(1 for a in acoes if a.get("tipo") == tipo and a.get("destino") == destino)
+        partes = [f"faltam no Excel: {conta('novo', 'excel')} pedido(s) e {conta('campo', 'excel')} campo(s)",
+                  f"faltam no portal: {conta('novo', 'portal')} pedido(s) e {conta('campo', 'portal')} campo(s)"]
+        if r.get("conflitos"):
+            partes.append(f"{len(r['conflitos'])} conflito(s)")
+        return "Pedidos — " + "; ".join(partes)
+
+    def _previa_excel(progresso: Callable[[str], None]) -> str:
+        """Botão "Atualizar Excel" da planilha_vale: só compara, não grava nada."""
+        from cruzar_nf import sync_cotacoes as SC, sync_planilha_portal as SP
+        planilha, pedidos = _planilha_e_pedidos()
+        progresso("Comparando cotações...")
+        cot = SC.resumo(SC.sincronizar(planilha, _caminho_cotacoes(pedidos), _pasta(), gravar=False), False)
+        progresso("Comparando pedidos...")
+        ped = _resumo_pedidos_previa(SP.sincronizar(planilha, pedidos, _pasta(), gravar=False))
+        return f"{cot}\n{ped}"
+
+    def _atualizar_excel(progresso: Callable[[str], None]) -> str:
+        """Cotações (só completa o que falta) e depois o sync de pedidos que já existia."""
+        from cruzar_nf import nf_planilha as NP, sync_cotacoes as SC
+        planilha, pedidos = _planilha_e_pedidos()
+        if not execucao_planilha.iniciar():
+            raise sync.SincronizacaoEmAndamento("O sync da planilha já está rodando.")
+        try:
+            with sync.trava(_pasta(), "Cotações planilha/portal"):
+                with sync.trava(_pasta(), "Cotações na planilha", arquivo=NP.ARQ_TRAVA):
+                    r = SC.sincronizar(planilha, _caminho_cotacoes(pedidos), _pasta(), gravar=True, progresso=progresso)
+        finally:
+            execucao_planilha.terminar()
+        if r.get("gravou_excel") or r.get("gravou_portal"):
+            sio.emit("planilha_atualizada")
+        cot = SC.resumo(r, True)
+        try:
+            ped = "Pedidos — " + _sync_planilha(progresso)
+        except Exception as e:   # as cotações já foram; o erro dos pedidos vai junto no texto
+            ped = f"Pedidos — não atualizados: {e}"
+        return f"{cot}\n{ped}"
+
+    manuais = {"nf_completo": _nf_completo, "sync_planilha": _sync_planilha,
+               "previa_excel": _previa_excel, "atualizar_excel": _atualizar_excel}
 
     def _responder_sincronizacao(dados: dict, sucesso: bool, texto: str) -> None:
         sio.emit("retorno_sincronizacao", {"servico": dados.get("servico"), "sucesso": sucesso,

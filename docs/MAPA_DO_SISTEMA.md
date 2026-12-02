@@ -499,6 +499,7 @@ qualquer mudança no fluxo, pelo hash do arquivo no servidor.
 | `nf_planilha.py` | escreve a NF na coluna "NF (MAESTRO)" da planilha | edita o XML do .xlsx de forma cirúrgica. **Planilha aberta = não grava**. Par só aproximado (sem mesmo PEDIDO) precisa ser exclusivo, e gêmeo nunca empresta a NF; senão vai para `ambiguas` |
 | `planilha_portal.py` | confere planilha × portal todo dia | linhas canceladas ficam em `conferencia_ignorar.json` |
 | `sync_planilha_portal.py` | merge de três pontas, prévia padrão; tarefa própria às 12:30 | primeira gravação só inicializa a foto; conflitos, exclusões e histórico antigo não são sobrescritos. PEDIDO/RFQ/PRODUTO exigem revisão |
+| `sync_cotacoes.py` | aba COTAÇÃO ⇄ `COTAÇÕES.json`, só pelo botão "Atualizar Excel" da `planilha_vale.html` (serviços `previa_excel` e `atualizar_excel`, que depois rodam o sync de pedidos) | sem foto: só completa (cotação que falta de um lado, campo vazio). Divergência nunca é sobrescrita. Par = COTAÇÃO + 40 letras do ITEM. Excel aberto = só o portal é gravado. Trava `COTAÇÕES.json.lock` com o gerenciador; backups em `backups_cotacoes` |
 | `planilha_edicao.py` | atualiza células e acrescenta linhas no XML do Excel | compartilha `nf_planilha.trava` com o gravador de NF; fórmulas e estruturas não suportadas bloqueiam a operação |
 
 Cadastro, NF e sincronização bidirecional compartilham `sync_nf.trava`.

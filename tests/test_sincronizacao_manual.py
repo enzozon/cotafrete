@@ -144,6 +144,53 @@ def test_sync_planilha_que_falha_fica_no_relatorio_do_painel(tmp_path, monkeypat
     assert SP._ler(c.dados, SP.ARQ_RELATORIO)["erro"] == "rede caiu"
 
 
+# -- Atualizar Excel (planilha_vale.html): cotações + pedidos -------------------------------
+
+def com_cotacoes(c, portal):
+    from cruzar_nf.sync_cotacoes import CAMPOS
+    w = openpyxl.load_workbook(c.xlsx)
+    s = w.create_sheet("COTAÇÃO")
+    s.append(list(CAMPOS))
+    s.append([1, "10/11/2026", "A", "1 UN", "ITABIRA", "ANA", None, None, None])
+    w.save(c.xlsx)
+    (c.json.parent / "COTAÇÕES.json").write_text(json.dumps({"COTAÇÃO": portal}, ensure_ascii=False), encoding="utf-8")
+
+
+def test_previa_excel_nao_grava_e_conta_os_dois_lados(tmp_path):
+    c, sio, h = montar_sync(tmp_path)
+    c.rodar()                                                          # foto inicial dos pedidos
+    com_cotacoes(c, [{"COTAÇÃO": "1", "ITEM": "A", "RESPOSTA": "RESPONDIDO"}, {"COTAÇÃO": "2", "ITEM": "B"}])
+    antes = c.xlsx.read_bytes()
+    h["sincronizacao"]({"servico": "previa_excel"})
+    r = retorno(sio)
+    assert r["sucesso"], r
+    assert "faltam no Excel: 1 cotação(ões) e 1 campo(s)" in r["mensagem"]
+    assert "Pedidos" in r["mensagem"]
+    assert c.xlsx.read_bytes() == antes
+
+
+def test_atualizar_excel_grava_cotacoes_e_roda_pedidos(tmp_path):
+    c, sio, h = montar_sync(tmp_path)
+    c.rodar()
+    com_cotacoes(c, [{"COTAÇÃO": "1", "ITEM": "A", "RESPOSTA": "RESPONDIDO"}, {"COTAÇÃO": "2", "ITEM": "B"}])
+    h["sincronizacao"]({"servico": "atualizar_excel"})
+    r = retorno(sio)
+    assert r["sucesso"], r
+    s = openpyxl.load_workbook(c.xlsx)["COTAÇÃO"]
+    assert s["I2"].value == "RESPONDIDO" and s["A3"].value == 2
+    assert "Excel: +1 cotação" in r["mensagem"] and "Pedidos — " in r["mensagem"]
+    assert ("planilha_atualizada", None) in sio.emitidos
+
+
+def test_atualizar_excel_com_outra_rodada_na_planilha(tmp_path):
+    c, sio, h = montar_sync(tmp_path)
+    com_cotacoes(c, [])
+    with trava(c.dados, "Sincronização planilha/portal"):
+        h["sincronizacao"]({"servico": "atualizar_excel"})
+    r = retorno(sio)
+    assert r["sucesso"] is False and "rodando" in r["erro"]
+
+
 # -- comum ---------------------------------------------------------------------------------
 
 def test_servico_desconhecido_e_estado_para_os_cartoes(tmp_path):
