@@ -101,6 +101,32 @@ def test_novo_portal_acrescenta_linha_e_marca_visto(c):
     assert c.rodar()['acoes'] == []
 
 
+def test_novo_portal_sem_requisitante_entra_no_excel_so_com_o_que_tem(c):
+    c.rodar()
+    c.salvar_portal([pedido(), pedido(2, **{'REQUISITANTE ': '', 'EMAIL REQUSITAN': '', 'VALOR ': ''})])
+    r = c.rodar()
+    assert [(a['tipo'], a['destino']) for a in r['acoes']] == [('novo', 'excel')]
+    assert c.valor('C3') == 2 and c.valor('L3') is None and c.valor('D3') is None
+    assert c.portal()[1]['REQUISITANTE '] == ''
+    assert c.rodar()['acoes'] == []
+
+
+def test_novo_portal_sem_produto_continua_pendente(c):
+    c.rodar()
+    c.salvar_portal([pedido(), pedido(2, PRODUTO='')])
+    r = c.rodar()
+    assert r['acoes'] == [] and [x['lado'] for x in r['pendentes']] == ['portal']
+
+
+def test_novo_excel_sem_requisitante_continua_pendente(c):
+    c.rodar()
+    w = openpyxl.load_workbook(c.xlsx)
+    w['PEDIDOS'].append(list(pedido(2, **{'REQUISITANTE ': None}).values()))
+    w.save(c.xlsx)
+    r = c.rodar()
+    assert r['acoes'] == [] and len(c.portal()) == 1
+
+
 def test_novo_excel_entra_no_portal(c):
     c.rodar()
     w = openpyxl.load_workbook(c.xlsx)

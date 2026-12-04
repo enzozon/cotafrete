@@ -498,7 +498,7 @@ qualquer mudança no fluxo, pelo hash do arquivo no servidor.
 | `cadastro_pedidos.py` | planilha → PEDIDOS.json | chave = PEDIDO + RFQ + começo do PRODUTO (30 caracteres). **O que já foi visto não volta**, mesmo se apagado no portal. Linha incompleta fica esperando. Gêmeo (PEDIDO e RFQ diferentes, mesma CIDADE+VALOR) não conta como já cadastrado (`_gemeo`) |
 | `nf_planilha.py` | escreve a NF na coluna "NF (MAESTRO)" da planilha | edita o XML do .xlsx de forma cirúrgica. **Planilha aberta = não grava**. Par só aproximado (sem mesmo PEDIDO) precisa ser exclusivo, e gêmeo nunca empresta a NF; senão vai para `ambiguas` |
 | `planilha_portal.py` | confere planilha × portal todo dia | linhas canceladas ficam em `conferencia_ignorar.json` |
-| `sync_planilha_portal.py` | merge de três pontas, prévia padrão; tarefa própria às 12:30 | primeira gravação só inicializa a foto; conflitos, exclusões e histórico antigo não são sobrescritos. PEDIDO/RFQ/PRODUTO exigem revisão |
+| `sync_planilha_portal.py` | merge de três pontas, prévia padrão; tarefa própria às 12:30 | primeira gravação só inicializa a foto; conflitos, exclusões e histórico antigo não são sobrescritos. PEDIDO/RFQ/PRODUTO exigem revisão. Pedido novo do portal vai para o Excel com só PEDIDO e PRODUTO (vazio fica vazio); do Excel para o portal vale a linha completa do cadastro (`completo_para`) |
 | `planilha_edicao.py` | atualiza células e acrescenta linhas no XML do Excel | compartilha `nf_planilha.trava` com o gravador de NF; fórmulas e estruturas não suportadas bloqueiam a operação |
 
 Cadastro, NF e sincronização bidirecional compartilham `sync_nf.trava`.
