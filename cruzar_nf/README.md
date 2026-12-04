@@ -92,6 +92,29 @@ conta duas vezes). As contagens do ERP são por **OC distinta**.
 
 Como ligar isto na tela da planilha do portal: [INTEGRACAO_MAESTRO.md](INTEGRACAO_MAESTRO.md).
 
+## Aba COTAÇÃO da planilha antiga (fim do dia)
+
+Os robôs do Coupa/Vale gravam as cotações só no `COTAÇÕES.json`.
+`python -m cruzar_nf.sync_cotacoes_planilha` (prévia; `--gravar` grava) leva
+para a aba COTAÇÃO da planilha dos estagiários:
+
+- cotação que não está na planilha: entram todas as linhas dela, no fim da aba;
+- cotação que já está: RESPOSTA e VENDEDOR ficam iguais ao portal quando o
+  JSON tem valor. Vazio no JSON não apaga, RESPONDIDO não volta para NÃO
+  RESPONDIDO e texto livre na RESPOSTA (ex.: "INST. VALE") não é trocado.
+
+Mesmo cuidado da NF e dos pedidos: edição no XML, backup em
+`backups_planilha` (`PLANILHA antes das cotacoes ...`, últimos 10), troca de
+uma vez e conferência. Excel aberto: adia (código de saída 3). Não guarda
+estado; o COTAÇÕES.json só é lido. `SYNC_NF_COTACOES` troca o caminho do JSON
+(padrão: ao lado do `PEDIDOS.json`).
+
+`AtualizarPlanilhaAntiga.bat --gravar --diario --pedidos-tambem` é a tarefa do
+fim do dia: a partir das 18:00, uma rodada concluída por dia, e roda também a
+sincronização de pedidos abaixo (sem `--diario`), para o que entrou no portal
+depois da rodada das 12:30. Resultado em `<SYNC_NF_DADOS>/sync_cotacoes_planilha.json`,
+log em `logs/planilha_antiga.log`.
+
 ## Sincronização da planilha com o portal
 
 `python -m cruzar_nf.sync_planilha_portal` é somente prévia: não grava dados,
