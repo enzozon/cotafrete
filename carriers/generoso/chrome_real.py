@@ -162,10 +162,34 @@ def deixar_login_aberto(url_base: str) -> None:
         pass
 
 
+def _limpar_sobras(url_base: str) -> bool:
+    """Fecha o que voltas antigas deixaram no portal e diz se já há uma tela
+    de login esperando a pessoa.
+
+    Fica no máximo UMA aba de /login; abas de /dashboard são sempre sobra
+    (visita que estourou o tempo, ou a aba onde a pessoa logou). Outras
+    páginas do portal, como a /cotacao de uma cotação em andamento, ficam."""
+    tem_login = False
+    for aba in abas():
+        url = aba.get("url", "")
+        if url.startswith(url_base + "/login") and not tem_login:
+            tem_login = True
+        elif (url.startswith(url_base + "/login")
+              or url.startswith(url_base + "/dashboard")):
+            fechar_aba(aba["id"])
+    return tem_login
+
+
 def visitar(url_base: str) -> bool:
     """Abre o painel do portal numa aba e espera. True = continua logado, e
     a aba fecha. False = o portal mandou para /login, e a aba FICA: é nela
-    que a pessoa loga."""
+    que a pessoa loga.
+
+    Com uma tela de login já aberta, a sessão está caída e a pessoa ainda não
+    entrou: devolve False sem abrir nada. Antes, cada volta abria mais uma
+    aba que caía no login e ficava; em um dia o Chrome travava a VM."""
+    if _limpar_sobras(url_base):
+        return False
     aba = abrir_aba(url_base + "/dashboard")
     logado = True
     try:

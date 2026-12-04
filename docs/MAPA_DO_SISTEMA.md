@@ -95,6 +95,13 @@ mais (`carriers/generoso/chrome_real.py`):
   /dashboard de cada portal numa aba pelo endpoint HTTP da porta, sem
   automação, e fecha. Se caiu em /login, a aba fica para a pessoa logar. Ainda não foi medido se
   isso basta para a sessão não expirar.
+- **Parte frágil: abas acumuladas.** Até 12/2026, com a sessão caída, cada
+  volta deixava mais uma aba de login aberta. Em um dia eram centenas, e o
+  Chrome travava a VM. Agora, antes de visitar, `_limpar_sobras` fecha as
+  abas de /dashboard e as de /login repetidas. Fica no máximo uma aba de
+  login por portal, e com ela aberta a volta não abre outra. As outras
+  páginas do portal (a /cotacao de uma cotação em andamento) não são
+  tocadas.
 
 ### Generoso e Favorita: um portal, duas contas
 
