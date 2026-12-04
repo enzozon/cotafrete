@@ -45,6 +45,15 @@ def _salvar(pasta, nome, dados):
             os.remove(tmp)
 
 
+def completo_para(pedido, destino):
+    """Do portal para o Excel bastam PEDIDO e PRODUTO (o que casa os dois lados): o
+    resto vai como estiver, vazio fica vazio na planilha. Do Excel para o portal vale
+    a regra do cadastro (CP.OBRIGATORIOS): linha que o estagiário ainda preenche espera."""
+    if destino == 'excel':
+        return all(CP._norm(CP._campo(pedido, nome)) for nome in ('PEDIDO', 'PRODUTO'))
+    return CP.completa(pedido)
+
+
 def _valores(linha, formato_data='dmy'):
     return {nome: normalizar(nome, CP._campo(linha, nome), formato_data) for nome in IDENTIDADE + EDITAVEIS}
 
@@ -166,7 +175,7 @@ def planejar(linhas, pedidos, estado, ignorar, vistos):
             except ValueError as e:
                 r['pendentes'].append({'chave': k, 'linha': n, 'lado': lado, 'erro': str(e)})
                 continue
-            if not CP.completa(atual):
+            if not completo_para(atual, 'excel' if l is None else 'portal'):
                 r['pendentes'].append({'chave': k, 'linha': n, 'lado': lado, 'erro': 'Pedido incompleto'})
                 continue
             r['acoes'].append({'chave': k, 'destino': 'excel' if l is None else 'portal',
