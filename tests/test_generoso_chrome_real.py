@@ -114,14 +114,97 @@ def test_so_uma_aba_de_login_por_portal(monkeypatch):
 def test_a_visita_diz_se_caiu_e_so_fecha_a_aba_logada(
         monkeypatch, url_final, logado, fechadas):
     fechou: list[str] = []
+    abertas: list[dict] = []
     monkeypatch.setattr(chrome_real, "ABA_ABERTA_S", 0)
-    monkeypatch.setattr(chrome_real, "abrir_aba", lambda url: {"id": "7"})
-    monkeypatch.setattr(chrome_real, "abas",
-                        lambda: [{"id": "7", "url": url_final}])
+    monkeypatch.setattr(chrome_real, "abrir_aba",
+                        lambda url: abertas.append({"id": "7"}) or {"id": "7"})
+    monkeypatch.setattr(chrome_real, "abas", lambda: [
+        {"id": a["id"], "url": url_final} for a in abertas])
     monkeypatch.setattr(chrome_real, "fechar_aba", fechou.append)
 
     assert chrome_real.visitar("https://cliente.generoso.com.br") is logado
     assert fechou == fechadas
+
+
+class _ChromeFalso:
+    """O endpoint HTTP da porta de depuração, com as abas em memória.
+
+    Deslogado, toda aba aberta no portal vai parar em /login, como no
+    portal de verdade."""
+
+    def __init__(self, monkeypatch, logado: bool, abas=()) -> None:
+        self.logado = logado
+        self.lista = [dict(a) for a in abas]
+        self._proximo = 100
+        monkeypatch.setattr(chrome_real, "ABA_ABERTA_S", 0)
+        monkeypatch.setattr(chrome_real, "abas", lambda: list(self.lista))
+        monkeypatch.setattr(chrome_real, "abrir_aba", self.abrir)
+        monkeypatch.setattr(chrome_real, "fechar_aba", self.fechar)
+
+    def abrir(self, url: str) -> dict:
+        self._proximo += 1
+        if not self.logado:
+            url = url.split("/dashboard")[0].split("/login")[0] + "/login"
+        aba = {"id": str(self._proximo), "url": url, "type": "page"}
+        self.lista.append(aba)
+        return aba
+
+    def fechar(self, id_aba: str) -> None:
+        self.lista = [a for a in self.lista if a["id"] != id_aba]
+
+    def urls(self) -> list[str]:
+        return sorted(a["url"] for a in self.lista)
+
+
+GEN = "https://cliente.generoso.com.br"
+FAV = "https://cliente.favorita.com.br"
+
+
+def test_deslogado_o_dia_todo_fica_uma_aba_de_login_por_portal(monkeypatch):
+    """O bug de 12/2026: cada volta (10 min) abria um /dashboard que caía em
+    /login e ficava. No fim do dia eram centenas de abas e o Chrome travava
+    a VM."""
+    chrome = _ChromeFalso(monkeypatch, logado=False)
+    for _ in range(50):   # ~8 h de voltas
+        for url_base in (GEN, FAV):
+            assert chrome_real.visitar(url_base) is False
+            chrome_real.deixar_login_aberto(url_base)
+
+    assert chrome.urls() == [FAV + "/login", GEN + "/login"]
+
+
+def test_logado_o_dia_todo_nao_sobra_aba(monkeypatch):
+    chrome = _ChromeFalso(monkeypatch, logado=True)
+    for _ in range(50):
+        assert chrome_real.visitar(GEN) is True
+    assert chrome.urls() == []
+
+
+def test_a_visita_limpa_o_que_sobrou_e_nao_toca_na_cotacao(monkeypatch):
+    """Sobras de voltas antigas (visita que estourou o tempo, Chrome que
+    reabriu as abas da véspera) fecham. A aba de uma cotação em andamento e
+    a de outro portal ficam."""
+    chrome = _ChromeFalso(monkeypatch, logado=False, abas=[
+        {"id": "1", "url": GEN + "/login"},
+        {"id": "2", "url": GEN + "/login"},
+        {"id": "3", "url": GEN + "/login?redirect=%2Fdashboard"},
+        {"id": "4", "url": GEN + "/dashboard"},
+        {"id": "5", "url": GEN + "/cotacao"},
+        {"id": "6", "url": FAV + "/login"},
+    ])
+
+    assert chrome_real.visitar(GEN) is False
+
+    assert chrome.urls() == [FAV + "/login", GEN + "/cotacao", GEN + "/login"]
+
+
+def test_quem_logou_na_aba_de_login_volta_a_ser_visitado(monkeypatch):
+    """A pessoa logou: a aba de login virou /dashboard. A volta fecha essa
+    aba, visita e confirma a sessão."""
+    chrome = _ChromeFalso(monkeypatch, logado=True,
+                          abas=[{"id": "1", "url": GEN + "/dashboard"}])
+    assert chrome_real.visitar(GEN) is True
+    assert chrome.urls() == []
 
 
 def test_na_subida_abre_o_chrome_e_o_login_de_quem_esta_deslogado(
