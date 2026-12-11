@@ -55,6 +55,7 @@ ESPERA_CONFERENCIA_S = 3.0
 MANTER_HISTORICO = 100
 PREFIXO_BACKUP = "PEDIDOS antes do cadastro"
 COLUNA_NF_MAESTRO = "NF (MAESTRO)"   # coluna que o nf_planilha.py escreve: é do robô, não vai para o portal
+COLUNA_VENDEDOR = "VENDEDOR"         # nome no PEDIDOS.json; na planilha o cabeçalho é "vendedor"
 
 
 # -- leitura da planilha -------------------------------------------------------
@@ -160,7 +161,13 @@ def _identidades(p: Dict[str, Any]) -> set:
 
 
 def _sem_colunas_do_robo(linha: Dict[str, Any]) -> Dict[str, Any]:
-    return {k: v for k, v in linha.items() if k != COLUNA_NF_MAESTRO}
+    """Sem a NF (MAESTRO); a coluna 'vendedor' da planilha vira o VENDEDOR do portal."""
+    saida = {}
+    for k, v in linha.items():
+        if k == COLUNA_NF_MAESTRO:
+            continue
+        saida[COLUNA_VENDEDOR if k.strip().upper() == COLUNA_VENDEDOR else k] = v
+    return saida
 
 
 def correspondentes(linha: Dict[str, Any], pedidos: List[Dict[str, Any]]) -> List[int]:

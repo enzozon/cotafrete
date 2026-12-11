@@ -595,3 +595,42 @@ def test_linha_vazia_sem_celulas_recebe_pedido_novo(c):
     c.salvar_portal([pedido(), pedido(2)])
     assert not c.rodar().get('erro')
     assert c.valor('C3') == 2 and c.valor('M3') == 'ana@vale.com'
+
+
+def _com_coluna_vendedor(c):
+    """Coluna 'vendedor' (minúscula, como na planilha real) depois da NF (MAESTRO)."""
+    w = openpyxl.load_workbook(c.xlsx)
+    w['PEDIDOS']['O1'] = 'vendedor'
+    w.save(c.xlsx)
+    w.close()
+
+
+def test_novo_portal_preenche_coluna_vendedor(c):
+    _com_coluna_vendedor(c)
+    c.salvar_portal([dict(pedido(), VENDEDOR='ANA VENDAS')])
+    c.rodar()
+    c.salvar_portal([dict(pedido(), VENDEDOR='ANA VENDAS'), dict(pedido(2), VENDEDOR='LEANDRO BARRETO')])
+    assert len(c.rodar()['acoes']) == 1
+    assert c.valor('C3') == 2 and c.valor('O3') == 'LEANDRO BARRETO'
+    assert c.valor('O2') is None            # pedido antigo: a coluna fica como está
+    assert c.rodar()['acoes'] == []
+
+
+def test_vendedor_nao_vira_conflito_nem_e_preenchido_em_pedido_antigo(c):
+    _com_coluna_vendedor(c)
+    c.rodar()
+    c.salvar_portal([dict(pedido(), VENDEDOR='ANA VENDAS')])
+    r = c.rodar()
+    assert r['acoes'] == [] and r['conflitos'] == []
+    assert c.valor('O2') is None
+
+
+def test_novo_excel_leva_vendedor_ao_portal_com_o_nome_do_portal(c):
+    _com_coluna_vendedor(c)
+    c.rodar()
+    w = openpyxl.load_workbook(c.xlsx)
+    w['PEDIDOS'].append(list(pedido(2).values()) + ['GUSTAVO'])
+    w.save(c.xlsx)
+    c.rodar()
+    novo = c.portal()[-1]
+    assert novo.get('VENDEDOR') == 'GUSTAVO' and 'vendedor' not in novo
